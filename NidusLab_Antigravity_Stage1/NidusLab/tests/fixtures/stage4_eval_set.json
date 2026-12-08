@@ -1,0 +1,392 @@
+{
+  "eval_version": "stage4_v1",
+  "description": "Independent Stage 4 end-to-end evaluation set covering text, tables, figures, Python calculations, and unsupported questions, distinct from the 28-question retrieval_benchmark.json development set and the Stage 1/2 textbook regression checks.",
+  "questions": [
+    {
+      "id": "s4_text_01",
+      "category": "text",
+      "supported": true,
+      "question": "Why does one-hot encoding help algorithms that require numerical inputs?",
+      "expected_sources": [
+        {
+          "section": "1.2 Data, Features and Targets",
+          "page": 6,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p06-91f519d8eb75ccad"],
+      "expected_keywords": ["yes/no", "ordering", "categorical"]
+    },
+    {
+      "id": "s4_text_02",
+      "category": "text",
+      "supported": true,
+      "question": "What does Definition 9.1.1 say clustering is, and what makes examples belong to the same cluster?",
+      "expected_sources": [
+        {
+          "section": "9.1 Clustering",
+          "page": 43,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p43-8a48a5e19e0045cd"],
+      "expected_keywords": ["groups", "similar", "cluster"]
+    },
+    {
+      "id": "s4_text_03",
+      "category": "text",
+      "supported": true,
+      "question": "What is stratified cross-validation and when is it essential?",
+      "expected_sources": [
+        {
+          "section": "5.2 Cross-Validation",
+          "page": 25,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p25-c06e8af66e32a85e"],
+      "expected_keywords": ["proportion", "class", "rare"]
+    },
+    {
+      "id": "s4_text_04",
+      "category": "text",
+      "supported": true,
+      "question": "In decision-tree pruning, how do pre-pruning and post-pruning differ?",
+      "expected_sources": [
+        {
+          "section": "7.1 Decision Trees",
+          "page": 34,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p34-1a61bf6b7b69c7f8"],
+      "expected_keywords": ["early", "full tree", "overfitting"]
+    },
+    {
+      "id": "s4_text_05",
+      "category": "text",
+      "supported": true,
+      "question": "What is algorithmic bias according to Definition A.3.1, and where does it typically come from?",
+      "expected_sources": [
+        {
+          "section": "A.3 Responsible Machine Learning",
+          "page": 48,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p48-4ce86db9cbe39840"],
+      "expected_keywords": ["unfairness", "historical", "proxies"]
+    },
+    {
+      "id": "s4_table_01",
+      "category": "table",
+      "supported": true,
+      "question": "In Table 1.3.1, which learning paradigm learns from rewards from actions and what example algorithms are listed?",
+      "expected_sources": [
+        {
+          "section": "1.3 Types of Learning",
+          "page": 7,
+          "type": "table",
+          "label": "Table 1.3.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p07-4ca9954f689d2e7a"],
+      "expected_keywords": ["Reinforcement", "Q-learning", "policy-gradient"]
+    },
+    {
+      "id": "s4_table_02",
+      "category": "table",
+      "supported": true,
+      "question": "According to Table 4.4.1, how do generative and discriminative classifiers differ on creating new examples and handling missing feature values?",
+      "expected_sources": [
+        {
+          "section": "4.4 Generative and Discriminative Approaches",
+          "page": 22,
+          "type": "table",
+          "label": "Table 4.4.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p22-6fd863ccab89cb12"],
+      "expected_keywords": ["yes", "no", "naturally", "filling"]
+    },
+    {
+      "id": "s4_table_03",
+      "category": "table",
+      "supported": true,
+      "question": "In Table 6.2.1, how do k-nearest neighbours and Naïve Bayes compare on training effort versus prediction effort?",
+      "expected_sources": [
+        {
+          "section": "6.2 Naïve Bayes",
+          "page": 31,
+          "type": "table",
+          "label": "Table 6.2.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p31-3d1268f1409962f4"],
+      "expected_keywords": ["none", "counting", "high", "very low"]
+    },
+    {
+      "id": "s4_table_04",
+      "category": "table",
+      "supported": true,
+      "question": "What output range and typical role does Table 8.2.1 list for Leaky ReLU?",
+      "expected_sources": [
+        {
+          "section": "8.2 Activation Functions",
+          "page": 40,
+          "type": "table",
+          "label": "Table 8.2.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p40-c9cc982727fae653"],
+      "expected_keywords": ["all values", "small slope", "dead"]
+    },
+    {
+      "id": "s4_table_05",
+      "category": "table",
+      "supported": true,
+      "question": "According to Table 9.3.1, what are the output, fitting method, and main choice for DBSCAN?",
+      "expected_sources": [
+        {
+          "section": "9.3 Dimensionality Reduction",
+          "page": 46,
+          "type": "table",
+          "label": "Table 9.3.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p46-bf5fea6ac4543536"],
+      "expected_keywords": ["any shape", "noise", "density search", "neighbourhood size"]
+    },
+    {
+      "id": "s4_fig_01",
+      "category": "figure",
+      "supported": true,
+      "question": "In Figure 1.5.1, how many times should the test set be used and at what point in the workflow?",
+      "expected_sources": [
+        {
+          "section": "1.5 The Machine Learning Workflow",
+          "page": 8,
+          "type": "figure",
+          "label": "Figure 1.5.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p08-5d36160234041e7b"],
+      "expected_keywords": ["once", "tuning", "complete"]
+    },
+    {
+      "id": "s4_fig_02",
+      "category": "figure",
+      "supported": true,
+      "question": "What do the left and right panels of Figure 2.3.1 show for learning rates 0.1 and 0.6?",
+      "expected_sources": [
+        {
+          "section": "2.3 Optimisation",
+          "page": 13,
+          "type": "figure",
+          "label": "Figure 2.3.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p13-0340fb330b868698"],
+      "expected_keywords": ["0.1", "smoothly", "0.6", "oscillates"]
+    },
+    {
+      "id": "s4_fig_03",
+      "category": "figure",
+      "supported": true,
+      "question": "In Figure 3.3.1, which polynomial degrees underfit, give a good fit, and overfit?",
+      "expected_sources": [
+        {
+          "section": "3.3 Flexibility, Underfitting and Overfitting",
+          "page": 17,
+          "type": "figure",
+          "label": "Figure 3.3.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p17-1f7772da5a4e6f69"],
+      "expected_keywords": ["degree 1", "degree 3", "degree 12"]
+    },
+    {
+      "id": "s4_fig_04",
+      "category": "figure",
+      "supported": true,
+      "question": "In Figure 6.1.1, what happens to k-NN decision regions for k=1, k=15, and k=75?",
+      "expected_sources": [
+        {
+          "section": "6.1 k-Nearest Neighbours",
+          "page": 29,
+          "type": "figure",
+          "label": "Figure 6.1.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p29-611196d0a355a50b"],
+      "expected_keywords": ["overfit", "smoother", "oversmooth"]
+    },
+    {
+      "id": "s4_fig_05",
+      "category": "figure",
+      "supported": true,
+      "question": "What does Figure 9.1.1 show about the k-means centroids after 1, 2, and 10 iterations?",
+      "expected_sources": [
+        {
+          "section": "9.1 Clustering",
+          "page": 43,
+          "type": "figure",
+          "label": "Figure 9.1.1"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p43-c3d06fc8bc96762a"],
+      "expected_keywords": ["crosses", "migrate", "point clouds"]
+    },
+    {
+      "id": "s4_calc_01",
+      "category": "calculation",
+      "supported": true,
+      "question": "Using Bayes' theorem from Equation 2.2.1 with prior = 10%, true positive rate = 95%, false positive rate = 5%, and a population of 10000, what is the posterior probability P(H | E)?",
+      "expected_sources": [
+        {
+          "section": "2.2 Probability and Uncertainty",
+          "page": 11,
+          "type": "formula",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p11-2253cf98218d649e"],
+      "expected_calculation": {
+        "function_name": "calculate_bayes_posterior",
+        "result": 0.678571,
+        "tolerance": 0.001
+      }
+    },
+    {
+      "id": "s4_calc_02",
+      "category": "calculation",
+      "supported": true,
+      "question": "Using Equation 4.1.1, compute sigmoid(z) when z = 2.0.",
+      "expected_sources": [
+        {
+          "section": "4.1 Logistic Regression",
+          "page": 20,
+          "type": "formula",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p20-496aa83087248cae"],
+      "expected_calculation": {
+        "function_name": "calculate_sigmoid",
+        "result": 0.880797,
+        "tolerance": 0.001
+      }
+    },
+    {
+      "id": "s4_calc_03",
+      "category": "calculation",
+      "supported": true,
+      "question": "Using Equation 2.3.1, compute the new weight when old weight = 3.0, learning rate = 0.25, and gradient = -4.0.",
+      "expected_sources": [
+        {
+          "section": "2.3 Optimisation",
+          "page": 13,
+          "type": "formula",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p13-4aad55c576bdd280"],
+      "expected_calculation": {
+        "function_name": "calculate_gradient_descent_step",
+        "result": 4.0,
+        "tolerance": 0.0001
+      }
+    },
+    {
+      "id": "s4_calc_04",
+      "category": "calculation",
+      "supported": true,
+      "question": "In the Table 5.3.2 confusion matrix formulas, if TP = 45, FP = 5, FN = 15, and TN = 135, what are precision and recall?",
+      "expected_sources": [
+        {
+          "section": "5.3 Measuring Classification Performance",
+          "page": 26,
+          "type": "table",
+          "label": "Table 5.3.2"
+        }
+      ],
+      "expected_chunk_ids": ["chk-p26-c8904442138abd22"],
+      "expected_calculation": {
+        "function_name": "calculate_confusion_metrics",
+        "precision": 0.9,
+        "recall": 0.75,
+        "tolerance": 0.001
+      }
+    },
+    {
+      "id": "s4_calc_05",
+      "category": "calculation",
+      "supported": true,
+      "question": "Using the softmax worked example approach in Section 4.3, convert raw scores of 2.0, 1.0, and 0.1 to probabilities.",
+      "expected_sources": [
+        {
+          "section": "4.3 More Than Two Classes",
+          "page": 22,
+          "type": "text",
+          "label": ""
+        }
+      ],
+      "expected_chunk_ids": ["chk-p22-56f371887a6efe8e"],
+      "expected_calculation": {
+        "function_name": "calculate_softmax",
+        "result": [0.659001, 0.242433, 0.098566],
+        "tolerance": 0.002
+      }
+    },
+    {
+      "id": "s4_unsup_01",
+      "category": "unsupported",
+      "supported": false,
+      "question": "What default values for beta1, beta2, and epsilon does the book specify for the Adam optimiser?",
+      "expected_sources": [],
+      "expected_chunk_ids": [],
+      "expected_answer": "I could not find that information in the supplied book."
+    },
+    {
+      "id": "s4_unsup_02",
+      "category": "unsupported",
+      "supported": false,
+      "question": "What dropout probability percentage does the book recommend for hidden layers?",
+      "expected_sources": [],
+      "expected_chunk_ids": [],
+      "expected_answer": "I could not find that information in the supplied book."
+    },
+    {
+      "id": "s4_unsup_03",
+      "category": "unsupported",
+      "supported": false,
+      "question": "Show the PyTorch code listing in the textbook for training a convolutional neural network.",
+      "expected_sources": [],
+      "expected_chunk_ids": [],
+      "expected_answer": "I could not find that information in the supplied book."
+    },
+    {
+      "id": "s4_unsup_04",
+      "category": "unsupported",
+      "supported": false,
+      "question": "Who is the author of Machine Learning Essentials and what is its ISBN number?",
+      "expected_sources": [],
+      "expected_chunk_ids": [],
+      "expected_answer": "I could not find that information in the supplied book."
+    },
+    {
+      "id": "s4_unsup_05",
+      "category": "unsupported",
+      "supported": false,
+      "question": "What FAISS index type and embedding model does the NidusLab assignment brief require?",
+      "expected_sources": [],
+      "expected_chunk_ids": [],
+      "expected_answer": "I could not find that information in the supplied book."
+    }
+  ]
+}

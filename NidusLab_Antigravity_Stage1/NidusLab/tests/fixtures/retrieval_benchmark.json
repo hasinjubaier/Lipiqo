@@ -1,0 +1,433 @@
+{
+  "benchmark_version": "stage3_v1",
+  "description": "Independent retrieval evaluation set covering text, table, figure, and formula/calculation queries, including direct lookups, unseen paraphrases, and metadata/disambiguation cases.",
+  "questions": [
+    {
+      "id": "q_text_01",
+      "category": "text",
+      "style": "direct",
+      "question": "What is the difference between a model parameter and a hyperparameter?",
+      "expected_targets": [
+        {
+          "page": 8,
+          "type": "text",
+          "label": "",
+          "section": "1.6 Parameters and Hyperparameters",
+          "source_record_id": "p08-0032"
+        }
+      ]
+    },
+    {
+      "id": "q_text_02",
+      "category": "text",
+      "style": "paraphrase",
+      "question": "Why can a model achieve zero errors on its training examples yet still perform poorly on fresh unseen cases?",
+      "expected_targets": [
+        {
+          "page": 7,
+          "type": "text",
+          "label": "",
+          "section": "1.4 Learning and Generalisation",
+          "source_record_id": "p07-0024"
+        },
+        {
+          "page": 16,
+          "type": "text",
+          "label": "",
+          "section": "3.3 Flexibility, Underfitting and Overfitting",
+          "source_record_id": "p16-0097"
+        }
+      ]
+    },
+    {
+      "id": "q_text_03",
+      "category": "text",
+      "style": "paraphrase",
+      "question": "Why does computing feature scaling statistics over an entire dataset before splitting off evaluation data make accuracy look artificially high?",
+      "expected_targets": [
+        {
+          "page": 24,
+          "type": "text",
+          "label": "",
+          "section": "5.1 Splitting the Data",
+          "source_record_id": "p24-0156"
+        },
+        {
+          "page": 24,
+          "type": "text",
+          "label": "",
+          "section": "5.1 Splitting the Data",
+          "source_record_id": "p24-0157"
+        }
+      ]
+    },
+    {
+      "id": "q_text_04",
+      "category": "text",
+      "style": "direct",
+      "question": "What is Laplace smoothing in Naïve Bayes and what problem does it prevent?",
+      "expected_targets": [
+        {
+          "page": 31,
+          "type": "text",
+          "label": "",
+          "section": "6.2 Naïve Bayes",
+          "source_record_id": "p31-0210"
+        }
+      ]
+    },
+    {
+      "id": "q_text_05",
+      "category": "text",
+      "style": "paraphrase",
+      "question": "Why do deep neural networks suffer from vanishing gradients and which architectural or training fixes alleviate them?",
+      "expected_targets": [
+        {
+          "page": 40,
+          "type": "text",
+          "label": "",
+          "section": "8.4 Training Networks Well",
+          "source_record_id": "p40-0284"
+        },
+        {
+          "page": 41,
+          "type": "text",
+          "label": "",
+          "section": "8.4 Training Networks Well",
+          "source_record_id": "p41-0286"
+        }
+      ]
+    },
+    {
+      "id": "q_text_06",
+      "category": "text",
+      "style": "paraphrase",
+      "question": "In high-dimensional spaces, why do nearest-neighbour distance comparisons stop distinguishing close points from far ones?",
+      "expected_targets": [
+        {
+          "page": 30,
+          "type": "text",
+          "label": "",
+          "section": "6.1 k-Nearest Neighbours",
+          "source_record_id": "p30-0203"
+        }
+      ]
+    },
+    {
+      "id": "q_text_07",
+      "category": "text",
+      "style": "paraphrase",
+      "question": "Why is a multi-layer neural network without nonlinear activation functions no more expressive than a single linear model?",
+      "expected_targets": [
+        {
+          "page": 39,
+          "type": "text",
+          "label": "",
+          "section": "8.2 Activation Functions",
+          "source_record_id": "p39-0273"
+        }
+      ]
+    },
+    {
+      "id": "q_table_01",
+      "category": "table",
+      "style": "direct",
+      "question": "Which algorithms are slow to scale to big data?",
+      "expected_targets": [
+        {
+          "page": 47,
+          "type": "table",
+          "label": "Table A.1.1",
+          "section": "A.1 Algorithm Selection Guide"
+        }
+      ]
+    },
+    {
+      "id": "q_table_02",
+      "category": "table",
+      "style": "paraphrase",
+      "question": "Which machine learning models handle huge datasets efficiently while needing no feature scaling?",
+      "expected_targets": [
+        {
+          "page": 47,
+          "type": "table",
+          "label": "Table A.1.1",
+          "section": "A.1 Algorithm Selection Guide"
+        }
+      ]
+    },
+    {
+      "id": "q_table_03",
+      "category": "table",
+      "style": "direct",
+      "question": "Does ridge regression set weights to exactly zero?",
+      "expected_targets": [
+        {
+          "page": 18,
+          "type": "table",
+          "label": "Table 3.5.1",
+          "section": "3.5 Regularisation"
+        }
+      ]
+    },
+    {
+      "id": "q_table_04",
+      "category": "table",
+      "style": "paraphrase",
+      "question": "In a binary confusion matrix table, what label is given to a truly positive case predicted as negative?",
+      "expected_targets": [
+        {
+          "page": 25,
+          "type": "table",
+          "label": "Table 5.3.1",
+          "section": "5.3 Measuring Classification Performance"
+        }
+      ]
+    },
+    {
+      "id": "q_table_05",
+      "category": "table",
+      "style": "paraphrase",
+      "question": "Contrast random forest bagging with gradient boosting on tree depth and whether each lowers variance or bias.",
+      "expected_targets": [
+        {
+          "page": 35,
+          "type": "table",
+          "label": "Table 7.2.1",
+          "section": "7.2 Ensemble Methods"
+        }
+      ]
+    },
+    {
+      "id": "q_table_06",
+      "category": "table",
+      "style": "paraphrase",
+      "question": "Which similarity metric is best suited for text documents and embeddings versus binary codes?",
+      "expected_targets": [
+        {
+          "page": 30,
+          "type": "table",
+          "label": "Table 6.1.1",
+          "section": "6.1 k-Nearest Neighbours"
+        }
+      ]
+    },
+    {
+      "id": "q_table_07",
+      "category": "table",
+      "style": "metadata_targeted",
+      "question": "What remedies does Table 5.5.1 list when both training error and validation error are high?",
+      "expected_targets": [
+        {
+          "page": 28,
+          "type": "table",
+          "label": "Table 5.5.1",
+          "section": "5.5 Diagnosing Problems"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_01",
+      "category": "figure",
+      "style": "direct",
+      "question": "Loan tree: income above 40k, debt ratio 0.5. Approve?",
+      "expected_targets": [
+        {
+          "page": 33,
+          "type": "figure",
+          "label": "Figure 7.1.1",
+          "section": "7.1 Decision Trees"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_02",
+      "category": "figure",
+      "style": "paraphrase",
+      "question": "In the loan approval flowchart, if an applicant earns at or below 40k and has a guarantor, are they approved?",
+      "expected_targets": [
+        {
+          "page": 33,
+          "type": "figure",
+          "label": "Figure 7.1.1",
+          "section": "7.1 Decision Trees"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_03",
+      "category": "figure",
+      "style": "direct",
+      "question": "What are the AUC scores on the ROC curve plot for logistic regression and k-NN?",
+      "expected_targets": [
+        {
+          "page": 27,
+          "type": "figure",
+          "label": "Figure 5.3.1",
+          "section": "5.3 Measuring Classification Performance"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_04",
+      "category": "figure",
+      "style": "paraphrase",
+      "question": "In the neural network diagram, how many units are in each layer and how many total parameters exist?",
+      "expected_targets": [
+        {
+          "page": 39,
+          "type": "figure",
+          "label": "Figure 8.1.1",
+          "section": "8.1 From Neurons to Networks"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_05",
+      "category": "figure",
+      "style": "paraphrase",
+      "question": "In the scree plot for 8x8 handwritten digit images, roughly how many principal components retain 90% of the variance?",
+      "expected_targets": [
+        {
+          "page": 45,
+          "type": "figure",
+          "label": "Figure 9.3.1",
+          "section": "9.3 Dimensionality Reduction"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_06",
+      "category": "figure",
+      "style": "paraphrase",
+      "question": "On the training and validation loss chart, around which epoch does the early stopping dashed marker appear?",
+      "expected_targets": [
+        {
+          "page": 27,
+          "type": "figure",
+          "label": "Figure 5.5.1",
+          "section": "5.5 Diagnosing Problems"
+        }
+      ]
+    },
+    {
+      "id": "q_fig_07",
+      "category": "figure",
+      "style": "metadata_targeted",
+      "question": "In Figure 8.2.1, which activation curve has a small nonzero slope for negative inputs instead of staying flat at zero?",
+      "expected_targets": [
+        {
+          "page": 39,
+          "type": "figure",
+          "label": "Figure 8.2.1",
+          "section": "8.2 Activation Functions"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_01",
+      "category": "formula_calculation",
+      "style": "direct",
+      "question": "House-price model: 70 m², 5 years old. Price?",
+      "expected_targets": [
+        {
+          "page": 16,
+          "type": "formula",
+          "label": "",
+          "section": "3.2 Fitting by Least Squares",
+          "source_record_id": "p16-0092"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_02",
+      "category": "formula_calculation",
+      "style": "paraphrase",
+      "question": "Using the fitted property valuation weights on floor area and building age, what price is predicted for a 100 square metre home aged 20 years?",
+      "expected_targets": [
+        {
+          "page": 16,
+          "type": "formula",
+          "label": "",
+          "section": "3.2 Fitting by Least Squares",
+          "source_record_id": "p16-0092"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_03",
+      "category": "formula_calculation",
+      "style": "metadata_targeted",
+      "question": "What is Equation 3.1.1 for a single-feature linear model?",
+      "expected_targets": [
+        {
+          "page": 15,
+          "type": "formula",
+          "label": "",
+          "section": "3.1 The Linear Model",
+          "source_record_id": "p15-0086"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_04",
+      "category": "formula_calculation",
+      "style": "paraphrase",
+      "question": "Write the mathematical expression that maps a real-valued score z into a probability strictly between 0 and 1.",
+      "expected_targets": [
+        {
+          "page": 20,
+          "type": "formula",
+          "label": "",
+          "section": "4.1 Logistic Regression",
+          "source_record_id": "p20-0126"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_05",
+      "category": "formula_calculation",
+      "style": "paraphrase",
+      "question": "In the medical screening example where 1% of people have the disease, out of 590 positive tests how many are true cases and why is it only about 16%?",
+      "expected_targets": [
+        {
+          "page": 11,
+          "type": "text",
+          "label": "",
+          "section": "2.2 Probability and Uncertainty",
+          "source_record_id": "p11-0056"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_06",
+      "category": "formula_calculation",
+      "style": "paraphrase",
+      "question": "In the imbalanced fraud detection worked example on 10,000 transactions, what precision and recall did flagging 120 cases with 80 true frauds give?",
+      "expected_targets": [
+        {
+          "page": 26,
+          "type": "text",
+          "label": "",
+          "section": "5.3 Measuring Classification Performance",
+          "source_record_id": "p26-0172"
+        }
+      ]
+    },
+    {
+      "id": "q_calc_07",
+      "category": "formula_calculation",
+      "style": "direct",
+      "question": "What formula defines the gradient descent weight update step?",
+      "expected_targets": [
+        {
+          "page": 13,
+          "type": "formula",
+          "label": "",
+          "section": "2.3 Optimisation",
+          "source_record_id": "p13-0068"
+        }
+      ]
+    }
+  ]
+}
