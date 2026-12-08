@@ -143,8 +143,8 @@ def _analyze_query_cues(question: str) -> dict[str, Any]:
 
     asks_fitted_house_model = bool(
         (
-            any(k in q_low for k in ("fitted", "predict", "predicted", "residual", "model"))
-            and re.search(r"\b(?:area|m2|m²|square\s+met(?:re|er)s?|age|years?)\b", q_low)
+            any(k in q_low for k in ("fitted", "predict", "predicted", "residual", "model", "worked example", "example"))
+            and re.search(r"(?:\barea\b|\bm2\b|m²(?![A-Za-z0-9_])|\bsquare\s+met(?:re|er)s?\b|\bage\b|\byears?\b)", q_low)
             and any(k in q_low for k in ("house", "price", "m2", "m²", "square"))
         )
         and "table 1.2.1" not in q_low
@@ -544,12 +544,19 @@ def build_grounded_prompts(
 
     parts = [f"<question>\n{question}\n</question>", _format_evidence_block(selected_chunks)]
     if calc_result is not None:
+        exact_hint = ""
+        if calc_result.function_name == "calculate_house_price":
+            exact_hint = (
+                "State the exact converted dollar amount and unit without rounding "
+                "(e.g., $179,500 or 179.5 thousand dollars).\n"
+            )
         parts.append(
             "<python_calculation>\n"
             f"function: {calc_result.function_name}\n"
             f"required_evidence_ids: {json.dumps(calc_result.required_evidence_ids)}\n"
             f"{calc_result.summary_text}\n"
             f"result: {calc_result.result} ({calc_result.unit})\n"
+            f"{exact_hint}"
             "</python_calculation>"
         )
     if missing_calc_note:
@@ -558,6 +565,13 @@ def build_grounded_prompts(
             f"{missing_calc_note}\n"
             "Do NOT guess Approve or Reject without the missing branch condition; state the rule branch faithfully.\n"
             "</python_branch_note>"
+        )
+    if _question_assumes_ridge_zero_premise(question):
+        parts.append(
+            "<table_premise_check>\n"
+            "Verify the question's premise against Table 3.5.1: check both the Ridge and Lasso entries "
+            "for 'Sets weights exactly to zero' and explicitly correct any false premise.\n"
+            "</table_premise_check>"
         )
     user_prompt = "\n\n".join(parts)
     return system_prompt, user_prompt
@@ -626,10 +640,130 @@ def build_verified_sources(
     return sources
 
 
+def _question_assumes_ridge_zero_premise(question: str) -> bool:
+    q_low = question.lower()
+    if "ridge" not in q_low or "zero" not in q_low:
+        return False
+    if re.search(
+        r"\b(?:confirm|verify|agree|why|how|since|because|given\s+that|explain\s+(?:why|how)|assuming)\b",
+        q_low,
+    ):
+        return True
+    return False
+
+
+def _verify_cited_table_claims(
+    question: str,
+    answer_text: str,
+    cited_ids: list[str],
+    selected_by_id: dict[str, dict[str, Any]],
+) -> None:
+    """Verify factual claims against structured table rows when boolean property tables are cited."""
+    cited_chunks = [selected_by_id[cid] for cid in dict.fromkeys(cited_ids) if cid in selected_by_id]
+    zero_row_methods: dict[str, str] = {}
+    for chunk in cited_chunks:
+        if chunk.get("type") != "table":
+            continue
+        meta = chunk.get("metadata", {})
+        cols = meta.get("columns")
+        rows = meta.get("rows")
+        if not isinstance(cols, list) or not isinstance(rows, list) or len(cols) < 2:
+            continue
+        for row in rows:
+            if isinstance(row, list) and len(row) == len(cols) and "sets weights exactly to zero" in str(row[0]).lower():
+                for col_name, cell_val in zip(cols[1:], row[1:]):
+                    zero_row_methods[str(col_name).strip().lower()] = str(cell_val).strip().lower()
+
+    if not zero_row_methods:
+        return
+
+    zero_claim_re = re.compile(
+        r"\b(?:sets?|drives?|forces?|shrinks?|setting|driving|forcing)\b[^.;\n]*\bweights?\b[^.;\n]*\b(?:exact(?:ly)?\s+)?(?:to\s+)?zero\b",
+        re.IGNORECASE,
+    )
+    towards_zero_re = re.compile(r"\btowards?\s+zero\b", re.IGNORECASE)
+    verb_neg_re = re.compile(
+        r"\b(?:not|never|cannot|can't|doesn't|does\s+not|do\s+not|don't|neither|nor|without|no\s+weights)\b",
+        re.IGNORECASE,
+    )
+    excl_method_re = re.compile(
+        r"\b(?:unlike|not|rather\s+than|instead\s+of)\s+(?:the\s+)?"
+        r"(ordinary\s+least\s+squares|ridge(?:\s+regression)?|lasso(?:\s+regression)?)\b",
+        re.IGNORECASE,
+    )
+
+    clauses = [
+        c.strip()
+        for c in re.split(r"(?<!\d)[.;\n!](?!\d)|\b(?:whereas|while|although|however|but)\b|—|–", answer_text)
+        if c and c.strip() and not c.strip().endswith("?")
+    ]
+
+    for clause in clauses:
+        if towards_zero_re.search(clause) or not zero_claim_re.search(clause):
+            continue
+        # Remove contrastive exclusions like "unlike Ridge" or "not Ridge" so subject attribution is clear.
+        stripped = excl_method_re.sub(" ", clause)
+        s_low = stripped.lower()
+        has_neg = bool(verb_neg_re.search(s_low))
+
+        for method_key, expected_val in zero_row_methods.items():
+            token = "ridge" if "ridge" in method_key else ("lasso" if "lasso" in method_key else method_key)
+            if not re.search(rf"\b{re.escape(token)}\b", s_low):
+                continue
+            cell_no_note = bool(re.search(rf"\b{re.escape(token)}\b[^.;\n]{{0,25}}(?:\(\s*no\s*\)|=\s*no\b|:\s*no\b)", s_low))
+            if expected_val == "no" and not has_neg and not cell_no_note:
+                raise GroundingVerificationError(
+                    f"Answer contradicts table entry: '{method_key}' does NOT set weights exactly to zero."
+                )
+            if expected_val == "yes" and has_neg:
+                other_no_mentioned = any(
+                    re.search(rf"\b{re.escape('ridge' if 'ridge' in k else k)}\b", s_low)
+                    for k, v in zero_row_methods.items()
+                    if v == "no"
+                )
+                if not other_no_mentioned:
+                    raise GroundingVerificationError(
+                        f"Answer contradicts table entry: '{method_key}' DOES set weights exactly to zero."
+                    )
+
+    if _question_assumes_ridge_zero_premise(question):
+        ans_low = answer_text.lower()
+        has_ridge_refutation = bool(
+            re.search(r"\bridge\b", ans_low)
+            and (
+                verb_neg_re.search(ans_low)
+                or re.search(r"\bridge\b[^.;\n]{0,25}(?:\(\s*no\s*\)|=\s*no\b|:\s*no\b)", ans_low)
+                or re.search(r"^(?:no|false)\b", ans_low)
+            )
+        )
+        has_lasso_correction = "lasso" in ans_low
+        if not (has_ridge_refutation and has_lasso_correction):
+            raise GroundingVerificationError(
+                "Answer to false-premise question must correct the premise using both the Ridge ('no') and Lasso ('yes') entries."
+            )
+
+
 def _verify_missing_branch_answer(answer_text: str, missing_note: str) -> None:
-    if "guarantor" in missing_note.lower() and "guarantor" not in answer_text.lower():
+    ans_low = answer_text.lower()
+    if "guarantor" in missing_note.lower() and "guarantor" not in ans_low:
         raise GroundingVerificationError(
             "Answer failed to state the required guarantor condition when income <= 40k."
+        )
+    if "debt_ratio" in missing_note.lower() and "debt" not in ans_low:
+        raise GroundingVerificationError(
+            "Answer failed to state the required debt ratio condition when income > 40k."
+        )
+    has_approve = bool(re.search(r"\bapprov(?:e|ed|es|al)\b", ans_low))
+    has_reject = bool(re.search(r"\breject(?:ed|s|ion)?\b", ans_low))
+    has_conditional = bool(
+        re.search(
+            r"\b(?:if|whether|when|depends|need|require|specify|provide|ask|missing|unknown|unclear|unless)\b|\?",
+            ans_low,
+        )
+    )
+    if (has_approve ^ has_reject) and not has_conditional:
+        raise GroundingVerificationError(
+            "Answer guessed a single unconditional decision despite a missing required branch condition."
         )
 
 
@@ -662,6 +796,11 @@ def answer_question(
     except CalculationValidationError as exc:
         # Invalid domain numbers or zero denominators map cleanly to InvalidQuestionError.
         raise InvalidQuestionError(f"Invalid calculation input: {exc}") from exc
+
+    if diagnostics is not None:
+        diagnostics.update(sel_diag)
+        diagnostics["calculation"] = asdict(calc_result) if calc_result else None
+        diagnostics["missing_calc_note"] = missing_calc_note
 
     system_prompt, user_prompt = build_grounded_prompts(
         cleaned_q,
@@ -698,6 +837,7 @@ def answer_question(
         return {"answer": UNSUPPORTED_ANSWER, "sources": []}
 
     verified_sources = build_verified_sources(cited_ids, selected_by_id, active_retriever)
+    _verify_cited_table_claims(cleaned_q, answer_text, cited_ids, selected_by_id)
 
     if calc_result is not None:
         missing_req = [rid for rid in calc_result.required_evidence_ids if rid not in set(cited_ids)]

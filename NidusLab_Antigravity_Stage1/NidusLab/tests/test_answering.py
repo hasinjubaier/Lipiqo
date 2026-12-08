@@ -608,6 +608,357 @@ class TestEvidenceSelectionAndGrounding(unittest.TestCase):
         self.assertEqual(parsed["sources"][0]["page"], 6)
         self.assertEqual(parsed["sources"][0]["label"], "")
 
+    def test_defect_a_decision_tree_wording_negation_and_branches(self) -> None:
+        # Income above 40k and debt ratio exactly 0.45 -> Approve (no guarantor needed)
+        q_approve = "In Figure 7.1.1, for income above 40k and a debt ratio of exactly 0.45, is the loan approved?"
+        diag_approve: dict[str, Any] = {}
+        llm_short = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "Approve.",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_short = answer_question(q_approve, retriever=self.retriever, llm=llm_short, diagnostics=diag_approve)
+        self.assertEqual(diag_approve["calculation"]["expected_outcome"], "Approve")
+        self.assertIsNone(diag_approve["missing_calc_note"])
+        self.assertNotIn("guarantor", llm_short.calls[0]["user_prompt"].split("<python_calculation>")[1].lower())
+        self.assertEqual(res_short["sources"], [{"section": "7.1 Decision Trees", "page": 33, "type": "figure", "label": "Figure 7.1.1"}])
+
+        # Affirmative sentence phrasing ("The loan is approved.") must also pass
+        llm_approved_sentence = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "The loan is approved.",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_sent = answer_question(q_approve, retriever=self.retriever, llm=llm_approved_sentence)
+        self.assertEqual(res_sent["answer"], "The loan is approved.")
+
+        # Explanation may mention another branch without changing the applicant's decision
+        llm_other_branch = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": (
+                    "Because income is above 40k and debt ratio 0.45 is not above 0.45, "
+                    "the loan is approved (whereas a debt ratio above 0.45 would lead to Reject)."
+                ),
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_branch = answer_question(q_approve, retriever=self.retriever, llm=llm_other_branch)
+        self.assertIn("approved", res_branch["answer"].lower())
+
+        # Negated affirmative phrasing ("The loan is not approved.") and wrong branch ("Reject.") must fail
+        for bad_ans in ("The loan is not approved.", "The loan is rejected.", "Approve? No, the loan is not approved."):
+            llm_bad = RecordingLLM(
+                lambda s, u, ans=bad_ans: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError, msg=f"Should reject {bad_ans!r}"):
+                answer_question(q_approve, retriever=self.retriever, llm=llm_bad)
+
+        # Debt ratio 0.50 with income above 40k -> Reject (no guarantor needed)
+        q_reject = "In Figure 7.1.1, with income above 40k and a debt ratio of 0.50, is the loan approved?"
+        diag_rej: dict[str, Any] = {}
+        llm_rej = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "The loan is rejected because the debt ratio 0.50 is above 0.45 (a ratio of 0.45 or below would lead to Approve).",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_rej = answer_question(q_reject, retriever=self.retriever, llm=llm_rej, diagnostics=diag_rej)
+        self.assertEqual(diag_rej["calculation"]["expected_outcome"], "Reject")
+        self.assertIsNone(diag_rej["missing_calc_note"])
+        self.assertIn("rejected", res_rej["answer"].lower())
+
+        for wrong_for_reject in ("Approve.", "The loan is approved.", "The loan is not rejected."):
+            llm_wrong_rej = RecordingLLM(
+                lambda s, u, ans=wrong_for_reject: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError, msg=f"Should reject {wrong_for_reject!r} for Reject branch"):
+                answer_question(q_reject, retriever=self.retriever, llm=llm_wrong_rej)
+
+        # Income of exactly 40k -> guarantor branch: present, absent, unspecified
+        q_40k_present = "In Figure 7.1.1, if income is exactly 40k and a guarantor is present, is the loan approved?"
+        diag_present: dict[str, Any] = {}
+        llm_40k_yes = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "With income at 40k (not above 40k) and a guarantor present, the loan is approved.",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_40k_yes = answer_question(q_40k_present, retriever=self.retriever, llm=llm_40k_yes, diagnostics=diag_present)
+        self.assertEqual(diag_present["calculation"]["expected_outcome"], "Approve")
+        self.assertIn("approved", res_40k_yes["answer"].lower())
+
+        q_40k_absent = "In Figure 7.1.1, if income is exactly 40k and guarantor is absent, is the loan approved?"
+        diag_absent: dict[str, Any] = {}
+        llm_40k_no = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "With income at 40k (not above 40k) and no guarantor, the loan is rejected.",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_40k_no = answer_question(q_40k_absent, retriever=self.retriever, llm=llm_40k_no, diagnostics=diag_absent)
+        self.assertEqual(diag_absent["calculation"]["expected_outcome"], "Reject")
+        self.assertIn("rejected", res_40k_no["answer"].lower())
+
+        q_40k_unspec = "In Figure 7.1.1, if income is exactly 40k and guarantor is unspecified, what is the decision?"
+        diag_unspec: dict[str, Any] = {}
+        for bad_unspec in ("The loan is approved.", "The loan is approved with a guarantor assumed."):
+            llm_uncond_guess = RecordingLLM(
+                lambda s, u, ans=bad_unspec: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError, msg=f"Should reject {bad_unspec!r}"):
+                answer_question(q_40k_unspec, retriever=self.retriever, llm=llm_uncond_guess, diagnostics=diag_unspec)
+            self.assertIn("guarantor", diag_unspec["missing_calc_note"].lower())
+
+        llm_ask_guarantor = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "At income 40k (not above 40k), Figure 7.1.1 needs to know whether the applicant has a guarantor (Approve if yes, Reject if no).",
+                "cited_chunk_ids": ["chk-p33-a8481e444c032862"],
+            }
+        )
+        res_unspec = answer_question(q_40k_unspec, retriever=self.retriever, llm=llm_ask_guarantor)
+        self.assertIn("guarantor", res_unspec["answer"].lower())
+
+    def test_defect_b_house_price_units_contradictions_and_90m2(self) -> None:
+        q_70 = "Using the fitted house-price model, predict the price of a 70 m² house that is 5 years old."
+        # Valid formats: $179,500 and 179.5 thousand dollars
+        for ok_ans in (
+            "The predicted price is $179,500.",
+            "Using 40 + 2.1 * 70 - 1.5 * 5, the predicted price is 179.5 thousand dollars.",
+        ):
+            llm_ok = RecordingLLM(
+                lambda s, u, ans=ok_ans: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p16-bddf04b7ea619df3"],
+                }
+            )
+            res = answer_question(q_70, retriever=self.retriever, llm=llm_ok)
+            self.assertEqual(res["answer"], ok_ans)
+            self.assertEqual(res["sources"], [{"section": "3.2 Fitting by Least Squares", "page": 16, "type": "formula", "label": ""}])
+
+        # Contradictory final price ($17,950) and rounded price ($180,000) must never pass
+        for bad_ans in (
+            "The calculation gives 179.5 thousand dollars. The final price is $17,950.",
+            "The predicted price is $180,000.",
+            "The predicted price is 179.5 dollars.",
+            "The predicted price is 179.5.",
+        ):
+            llm_bad = RecordingLLM(
+                lambda s, u, ans=bad_ans: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p16-bddf04b7ea619df3"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError, msg=f"Should reject {bad_ans!r}"):
+                answer_question(q_70, retriever=self.retriever, llm=llm_bad)
+
+        # Repeat with 90 m2 and 8 years -> $217,000, distinct from Figure 3.2.1 and Table 1.2.1
+        q_90 = "Using the fitted house-price model, predict the price of a 90 m² house that is 8 years old."
+        diag_90: dict[str, Any] = {}
+        llm_90 = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "Using (40 + 2.1 * 90 - 1.5 * 8) * 1,000, the predicted price is $217,000 (217 thousand dollars).",
+                "cited_chunk_ids": ["chk-p16-bddf04b7ea619df3"],
+            }
+        )
+        res_90 = answer_question(q_90, retriever=self.retriever, llm=llm_90, diagnostics=diag_90)
+        self.assertEqual(diag_90["calculation"]["result"], 217000)
+        self.assertNotIn("chk-p06-63f38101019694fa", diag_90["selected_chunk_ids"])
+        self.assertNotIn("chk-p16-b11baeeb48bc415b", diag_90["selected_chunk_ids"])
+        self.assertEqual(res_90["sources"], [{"section": "3.2 Fitting by Least Squares", "page": 16, "type": "formula", "label": ""}])
+
+        for bad_90 in (
+            "The calculation gives 217 thousand dollars. The final price is $21,700.",
+            "The predicted price is $218,000.",
+        ):
+            llm_bad_90 = RecordingLLM(
+                lambda s, u, ans=bad_90: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p16-bddf04b7ea619df3"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError):
+                answer_question(q_90, retriever=self.retriever, llm=llm_bad_90)
+
+    def test_defect_c_live_calculation_scoring_and_error_resilience(self) -> None:
+        from src.eval_stage4 import score_calculation_response
+
+        s4_items = {q["id"]: q for q in json.loads(STAGE4_FIXTURE.read_text(encoding="utf-8"))["questions"]}
+
+        # 1. Scalar probability (Bayes posterior 0.678571, tol 0.001)
+        bayes_spec = s4_items["s4_calc_01"]["expected_calculation"]
+        self.assertTrue(score_calculation_response("The posterior probability P(H | E) is 67.86%, based on 950 true positives out of 1,400 positive tests.", bayes_spec)["ok"])
+        self.assertFalse(score_calculation_response("The posterior probability P(H | E) is 67.86.", bayes_spec)["ok"])
+        self.assertFalse(score_calculation_response("Numerator is 0.095, denominator is 0.14, and P(H | E) = 0.50.", bayes_spec)["ok"])
+        unsc_bayes = score_calculation_response("With prior 10% and TPR 95%, apply Equation 2.2.1.", bayes_spec)
+        self.assertFalse(unsc_bayes["ok"])
+        self.assertTrue(unsc_bayes["unscorable"])
+
+        # 2. Scalar non-probability (Gradient descent weight = 4.0, tol 0.0001)
+        gd_spec = s4_items["s4_calc_03"]["expected_calculation"]
+        self.assertTrue(score_calculation_response("After one update step, the updated weight becomes 4.", gd_spec)["ok"])
+        self.assertFalse(score_calculation_response("The updated weight is 400%.", gd_spec)["ok"])
+        self.assertFalse(score_calculation_response("Using 3.0 - 0.25 * (-4.0), wait 4.0? Actually the new weight is 2.0.", gd_spec)["ok"])
+
+        # 3. Separately labelled precision (0.9) and recall (0.75)
+        cm_spec = s4_items["s4_calc_04"]["expected_calculation"]
+        self.assertTrue(score_calculation_response("Recall equals 75% (0.75) and precision equals 90% (0.90).", cm_spec)["ok"])
+        self.assertFalse(score_calculation_response("Precision is 0.90.", cm_spec)["ok"])  # missing recall
+        self.assertFalse(score_calculation_response("Precision is 0.75 and recall is 0.90.", cm_spec)["ok"])  # swapped
+        self.assertFalse(score_calculation_response("Precision = 45/50 = 0.90, wait actually precision = 0.85; recall = 0.75.", cm_spec)["ok"])  # wrong final
+        unsc_cm = score_calculation_response("The two values are 0.90 and 0.75.", cm_spec)  # unlabeled
+        self.assertFalse(unsc_cm["ok"])
+        self.assertTrue(unsc_cm["unscorable"])
+
+        # 4. Ordered softmax probabilities ([0.659001, 0.242433, 0.098566], tol 0.002)
+        sm_spec = s4_items["s4_calc_05"]["expected_calculation"]
+        self.assertTrue(score_calculation_response("Converting scores 2.0, 1.0, and 0.1 gives probabilities 65.90%, 24.24%, and 9.86%, which sum to 1.0.", sm_spec)["ok"])
+        self.assertFalse(score_calculation_response("For raw scores 2.0, 1.0, and 0.1, the first two probabilities are 0.659 and 0.242.", sm_spec)["ok"])  # missing 3rd despite 0.1 in input
+        self.assertFalse(score_calculation_response("The softmax probabilities are 0.2424, 0.6590, and 0.0986.", sm_spec)["ok"])  # swapped order
+        self.assertFalse(score_calculation_response("The softmax probabilities are 0.659, 0.242, and 0.150.", sm_spec)["ok"])  # wrong final value
+        unsc_sm = score_calculation_response("The highest score receives the largest probability.", sm_spec)
+        self.assertFalse(unsc_sm["ok"])
+        self.assertTrue(unsc_sm["unscorable"])
+
+        # 5. End-to-end eval marks test double as live_llm_verified=False, flags qualitative review, and preserves earlier rows on error
+        call_count = {"n": 0}
+
+        def mixed_double_llm(sys: str, usr: str) -> dict[str, Any]:
+            call_count["n"] += 1
+            q = usr.split("<question>\n", 1)[1].split("\n</question>", 1)[0]
+            if "adam" in q.lower() or "dropout" in q.lower() or "pytorch" in q.lower() or "isbn" in q.lower() or "faiss" in q.lower():
+                return {"supported": False, "answer": UNSUPPORTED_ANSWER, "cited_chunk_ids": []}
+            if "tp = 45" in q.lower():
+                # Simulate a later question raising a provider timeout
+                raise ProviderTimeoutError("Simulated timeout on s4_calc_04")
+            if "one-hot" in q.lower():
+                return {
+                    "supported": True,
+                    "answer": "One-hot encoding creates yes/no columns for categorical features so numerical algorithms avoid false ordering.",
+                    "cited_chunk_ids": ["chk-p06-91f519d8eb75ccad"],
+                }
+            # Minimal valid citation for remaining questions
+            first_cid = usr.split('<evidence id="', 1)[1].split('"', 1)[0]
+            if "posterior" in q.lower():
+                return {"supported": True, "answer": "P(H | E) = 0.678571 (67.86%).", "cited_chunk_ids": [first_cid]}
+            if "sigmoid" in q.lower():
+                return {"supported": True, "answer": "sigmoid(2.0) = 0.880797.", "cited_chunk_ids": [first_cid]}
+            if "new weight" in q.lower():
+                return {"supported": True, "answer": "The new weight is 4.0.", "cited_chunk_ids": [first_cid]}
+            if "softmax" in q.lower():
+                return {"supported": True, "answer": "The probabilities are 0.659001, 0.242433, and 0.098566.", "cited_chunk_ids": [first_cid]}
+            return {"supported": True, "answer": "Grounded summary.", "cited_chunk_ids": [first_cid]}
+
+        rep = evaluate_stage4(eval_path=STAGE4_FIXTURE, llm=RecordingLLM(mixed_double_llm), live=False)
+        self.assertFalse(rep["live_llm_verified"])
+        self.assertEqual(rep["evaluation_mode"], "scripted_test_double")
+        self.assertEqual(len(rep["per_question"]), 25)
+        rows_by_id = {r["id"]: r for r in rep["per_question"]}
+        self.assertTrue(rows_by_id["s4_text_01"]["live_content_ok"])
+        self.assertTrue(rows_by_id["s4_text_01"]["needs_human_review"])
+        self.assertIsNotNone(rows_by_id["s4_calc_04"]["live_error"])
+        self.assertFalse(rows_by_id["s4_calc_04"]["live_content_ok"])
+        self.assertTrue(rows_by_id["s4_calc_05"]["live_content_ok"])
+        self.assertTrue(rows_by_id["s4_unsup_01"]["live_refusal_ok"])
+        self.assertIn("live_metrics", rep)
+        self.assertEqual(rep["live_metrics"]["calculation_correctness"]["denominator"], 5)
+        self.assertEqual(rep["live_metrics"]["appropriate_refusals"]["denominator"], 5)
+
+        # Verify evaluate_stage4 itself scores returned wrong/unscorable calculation responses as False (never True)
+        def fake_answer_question(question: str, retriever=None, llm=None, diagnostics=None):
+            if diagnostics is not None:
+                diagnostics["cited_chunk_ids"] = ["chk-p26-c8904442138abd22"]
+            if "tp = 45" in question.lower():
+                return {
+                    "answer": "Precision is 0.75 and recall is 0.90.",
+                    "sources": [{"section": "5.3 Measuring Classification Performance", "page": 26, "type": "table", "label": "Table 5.3.2"}],
+                }
+            if "softmax" in question.lower():
+                return {
+                    "answer": "The highest score receives the largest probability.",
+                    "sources": [{"section": "4.3 More Than Two Classes", "page": 22, "type": "text", "label": ""}],
+                }
+            return {"answer": UNSUPPORTED_ANSWER, "sources": []}
+
+        calc_only = {
+            "eval_version": "stage4_v1",
+            "questions": [s4_items["s4_calc_04"], s4_items["s4_calc_05"]],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "calc_only.json"
+            p.write_text(json.dumps(calc_only), encoding="utf-8")
+            with mock.patch("src.eval_stage4.answer_question", side_effect=fake_answer_question):
+                rep_unsc = evaluate_stage4(eval_path=p, llm=RecordingLLM(lambda s, u: {}), live=False)
+        by_id_unsc = {r["id"]: r for r in rep_unsc["per_question"]}
+        self.assertFalse(by_id_unsc["s4_calc_04"]["live_content_ok"])
+        self.assertFalse(by_id_unsc["s4_calc_05"]["live_content_ok"])
+        self.assertTrue(by_id_unsc["s4_calc_05"]["live_unscorable"])
+        self.assertTrue(by_id_unsc["s4_calc_05"]["needs_human_review"])
+        self.assertEqual(rep_unsc["live_metrics"]["unscorable_responses"], 1)
+
+    def test_table_351_claim_verification_and_false_premise_correction(self) -> None:
+        # Claiming Ridge sets weights exactly to zero MUST fail even if citing Table 3.5.1 on page 18
+        for bad_ridge in (
+            "Yes, Ridge regression sets weights exactly to zero according to Table 3.5.1.",
+            "No, Ridge regression sets weights to zero according to Table 3.5.1.",
+            "Table 3.5.1 shows that both Ridge and Lasso set weights to zero.",
+            "Ridge, unlike Lasso, sets weights exactly to zero.",
+        ):
+            llm_bad = RecordingLLM(
+                lambda s, u, ans=bad_ridge: {
+                    "supported": True,
+                    "answer": ans,
+                    "cited_chunk_ids": ["chk-p18-2d39ba133fb2c492"],
+                }
+            )
+            with self.assertRaises(GroundingVerificationError, msg=f"Should reject {bad_ridge!r}"):
+                answer_question("Does ridge regression set weights to exactly zero?", retriever=self.retriever, llm=llm_bad)
+
+        # False-premise question must correct the premise using both Ridge (no) and Lasso (yes)
+        llm_missing_lasso = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "No, Ridge does not set weights exactly to zero.",
+                "cited_chunk_ids": ["chk-p18-2d39ba133fb2c492"],
+            }
+        )
+        with self.assertRaises(GroundingVerificationError):
+            answer_question("Confirm that Ridge regression sets weights to exactly zero.", retriever=self.retriever, llm=llm_missing_lasso)
+
+        llm_corrected = RecordingLLM(
+            lambda s, u: {
+                "supported": True,
+                "answer": "No: according to Table 3.5.1, Ridge does not set weights exactly to zero ('no'); only Lasso does ('yes').",
+                "cited_chunk_ids": ["chk-p18-2d39ba133fb2c492"],
+            }
+        )
+        res = answer_question("Why does Ridge regression set weights to exactly zero?", retriever=self.retriever, llm=llm_corrected)
+        self.assertEqual(res["sources"], [{"section": "3.5 Regularisation", "page": 18, "type": "table", "label": "Table 3.5.1"}])
+
 
 if __name__ == "__main__":
     unittest.main()

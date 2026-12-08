@@ -174,6 +174,7 @@ def evaluate_decision_tree(
     debt_ratio: float | None = None,
     has_guarantor: bool | None = None,
     income_above_40k_flag: bool | None = None,
+    debt_above_threshold_flag: bool | None = None,
 ) -> CalculationResult:
     """Evaluate Figure 7.1.1 loan-approval rules from extracted path metadata."""
     if not isinstance(paths, list) or not paths:
@@ -213,16 +214,21 @@ def evaluate_decision_tree(
 
     if "debt ratio" in lower_second:
         debt_threshold = _extract_threshold(second_q, 0.45)
-        if debt_ratio is None:
+        if debt_ratio is not None:
+            debt_val = _require_finite_number(debt_ratio, "debt_ratio")
+            if debt_val < 0:
+                raise CalculationValidationError(f"debt_ratio cannot be negative, got {debt_val}.")
+            second_yes = debt_val > debt_threshold
+            second_answer = "yes" if second_yes else "no"
+            second_desc = f"debt_ratio={_format_num(debt_val)} ({'above' if second_yes else 'not above'} {_format_num(debt_threshold)})"
+        elif debt_above_threshold_flag is not None:
+            second_yes = bool(debt_above_threshold_flag)
+            second_answer = "yes" if second_yes else "no"
+            second_desc = f"debt_ratio ({'above' if second_yes else 'not above'} {_format_num(debt_threshold)})"
+        else:
             raise MissingCalculationInputError(
                 f"Income branch is '{income_answer}' ({income_desc}), so debt_ratio is required for '{second_q}'."
             )
-        debt_val = _require_finite_number(debt_ratio, "debt_ratio")
-        if debt_val < 0:
-            raise CalculationValidationError(f"debt_ratio cannot be negative, got {debt_val}.")
-        second_yes = debt_val > debt_threshold
-        second_answer = "yes" if second_yes else "no"
-        second_desc = f"debt_ratio={_format_num(debt_val)} ({'above' if second_yes else 'not above'} {_format_num(debt_threshold)})"
     elif "guarantor" in lower_second:
         if has_guarantor is None:
             raise MissingCalculationInputError(
@@ -753,12 +759,16 @@ def _find_house_price_chunk(selected_chunks: list[dict[str, Any]]) -> dict[str, 
 def _parse_house_price_inputs(question: str) -> tuple[float, float, float | None] | None:
     q = question
     area_match = re.search(
-        r"(-?\d+(?:\.\d+)?)\s*(?:-|\s)*(?:m2|m²|sq\.?\s*m(?:et(?:re|er)s?)?|square[\s-]+met(?:re|er)s?)\b",
+        r"(-?\d+(?:\.\d+)?)\s*(?:-|\s)*(?:m2\b|m²(?![A-Za-z0-9_])|sq\.?\s*m(?:et(?:re|er)s?)?\b|square[\s-]+met(?:re|er)s?\b)",
         q,
         flags=re.IGNORECASE,
     )
     if not area_match:
-        area_match = re.search(r"\barea(?:\s+of|\s+is|\s*=|\s*:)?\s*(-?\d+(?:\.\d+)?)\b", q, flags=re.IGNORECASE)
+        area_match = re.search(
+            r"\barea(?:\s+of|\s+is|\s*=|\s*:)?\s*(?:exactly\s+)?(-?\d+(?:\.\d+)?)\b",
+            q,
+            flags=re.IGNORECASE,
+        )
 
     age_match = re.search(
         r"(-?\d+(?:\.\d+)?)\s*(?:-|\s)*(?:years?(?:\s+old)?|yrs?(?:\s+old)?)\b",
@@ -767,7 +777,7 @@ def _parse_house_price_inputs(question: str) -> tuple[float, float, float | None
     )
     if not age_match:
         age_match = re.search(
-            r"\b(?:age(?:d)?)(?:\s+of|\s+is|\s*=|\s*:)?\s*(-?\d+(?:\.\d+)?)\b",
+            r"\b(?:age(?:d)?)(?:\s+of|\s+is|\s*=|\s*:)?\s*(?:exactly\s+)?(-?\d+(?:\.\d+)?)\b",
             q,
             flags=re.IGNORECASE,
         )
@@ -809,42 +819,85 @@ def _parse_decision_tree_inputs(question: str) -> dict[str, Any] | None:
 
     income_k: float | None = None
     income_above_40k_flag: bool | None = None
-    # Distinguish qualitative phrasing ("with income above 40k") vs concrete value ("income of 50k" / "income is 40k").
-    if re.search(r"\bincome\s+(?:is\s+)?(?:at\s+or\s+below|<=|under|below|not\s+above)\s*\$?40\s*k?\b", q_low):
+    # Distinguish qualitative phrasing ("with income above 40k") vs concrete value ("income of 50k" / "income is exactly 40k").
+    if re.search(
+        r"\bincome\s+(?:is\s+)?(?:at\s+or\s+below|<=|under|below|not\s+above|at\s+most|no\s+more\s+than)\s*(?:\$?40\s*(?:k|thousand)?\b|\$?40[, ]?000\b)",
+        q_low,
+    ):
         income_above_40k_flag = False
-    elif re.search(r"\bincome\s+(?:is\s+)?(?:above|>|over|greater\s+than)\s*\$?40\s*k?\b", q_low):
+    elif re.search(
+        r"\bincome\s+(?:is\s+)?(?:above|>|over|greater\s+than|more\s+than|exceeds)\s*(?:\$?40\s*(?:k|thousand)?\b|\$?40[, ]?000\b)",
+        q_low,
+    ):
         income_above_40k_flag = True
     else:
         inc_match = re.search(
-            r"\bincome\s*(?:is|of|=|:|at)?\s*\$?(-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)\s*(k)?\b",
+            r"\bincome\s*(?:is|of|=|:|at|equals|equal\s+to)?\s*(?:exactly\s+|about\s+|around\s+)?\$?(-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)\s*(k|thousand)?\b",
             q_low,
         )
+        if not inc_match:
+            inc_match = re.search(
+                r"\b\$?(-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)\s*(k|thousand)?\s+income\b",
+                q_low,
+            )
         if inc_match:
             val = float(inc_match.group(1).replace(" ", "").replace(",", ""))
             has_k = bool(inc_match.group(2))
             income_k = val if (has_k or abs(val) < 1000.0) else val / 1000.0
 
     debt_ratio: float | None = None
-    debt_match = re.search(
-        r"\bdebt(?:\s+ratio)?\s*(?:is|of|=|:|at)?\s*(-?\d+(?:\.\d+)?)\b",
+    debt_above_threshold_flag: bool | None = None
+    if re.search(
+        r"\bdebt(?:\s*-?\s*to\s*-?\s*income)?(?:\s+ratio)?\s+(?:is\s+)?(?:at\s+or\s+below|<=|under|below|not\s+above|at\s+most|no\s+more\s+than)\s*0?\.45\b",
         q_low,
-    )
-    if debt_match:
-        debt_ratio = float(debt_match.group(1))
+    ):
+        debt_above_threshold_flag = False
+    elif re.search(
+        r"\bdebt(?:\s*-?\s*to\s*-?\s*income)?(?:\s+ratio)?\s+(?:is\s+)?(?:above|>|over|greater\s+than|more\s+than|exceeds)\s*0?\.45\b",
+        q_low,
+    ):
+        debt_above_threshold_flag = True
+    else:
+        debt_match = re.search(
+            r"\bdebt(?:\s*-?\s*to\s*-?\s*income)?(?:\s+ratio)?\s*(?:is|of|=|:|at|equals|equal\s+to)?\s*(?:exactly\s+|about\s+)?(-?\d+(?:\.\d+)?)\s*(%|percent)?\b",
+            q_low,
+        )
+        if debt_match:
+            raw_debt = float(debt_match.group(1))
+            debt_ratio = raw_debt / 100.0 if debt_match.group(2) else raw_debt
 
     has_guarantor: bool | None = None
-    if re.search(
-        r"(?:\bno\s+guarantor\b|\bwithout\s+(?:a\s+)?guarantor\b|\bdoes\s+not\s+have\s+(?:a\s+)?guarantor\b|\bdoesn't\s+have\s+(?:a\s+)?guarantor\b|\bguarantor\s*(?:=|:|is)\s*(?:no|false)\b)",
-        q_low,
-    ):
-        has_guarantor = False
-    elif re.search(
-        r"(?:\bhas\s+(?:a\s+)?guarantor\b|\bwith\s+(?:a\s+)?guarantor\b|\bguarantor\s*(?:=|:|is)\s*(?:yes|true)\b)",
-        q_low,
-    ):
-        has_guarantor = True
+    guarantor_unspecified = bool(
+        re.search(
+            r"(?:\b(?:unspecified|unknown|not\s+specified|not\s+known|not\s+mentioned|not\s+provided|not\s+given|unclear)\s+(?:a\s+)?guarantor\b|"
+            r"\bguarantor(?:\s+status)?\s*(?:is|=|:)?\s*(?:unspecified|unknown|not\s+specified|not\s+known|not\s+mentioned|not\s+provided|not\s+given|unclear)\b)",
+            q_low,
+        )
+    )
+    if not guarantor_unspecified:
+        if re.search(
+            r"(?:\bno\s+guarantor\b|\bwithout\s+(?:a\s+)?guarantor\b|\bdoes\s+not\s+have\s+(?:a\s+)?guarantor\b|"
+            r"\bdoesn't\s+have\s+(?:a\s+)?guarantor\b|\bdo\s+not\s+have\s+(?:a\s+)?guarantor\b|\bdon't\s+have\s+(?:a\s+)?guarantor\b|"
+            r"\blacks?\s+(?:a\s+)?guarantor\b|\babsent\s+guarantor\b|"
+            r"\bguarantor(?:\s+status)?\s*(?:is|=|:)?\s*(?:no|false|absent|none|not\s+present|unavailable)\b)",
+            q_low,
+        ):
+            has_guarantor = False
+        elif re.search(
+            r"(?:\b(?:has|have|having|with)\s+(?:a\s+)?guarantor\b|\bthere\s+is\s+(?:a\s+)?guarantor\b|"
+            r"\b(?:a\s+)?guarantor\s+is\s+(?:present|available|provided)\b|"
+            r"\bguarantor(?:\s+status)?\s*(?:is|=|:)?\s*(?:yes|true|present|available|provided)\b|\bpresent\s+guarantor\b)",
+            q_low,
+        ):
+            has_guarantor = True
 
-    if income_k is None and income_above_40k_flag is None and debt_ratio is None and has_guarantor is None:
+    if (
+        income_k is None
+        and income_above_40k_flag is None
+        and debt_ratio is None
+        and debt_above_threshold_flag is None
+        and has_guarantor is None
+    ):
         return None
     if income_k is None and income_above_40k_flag is None:
         # Question didn't specify root income state; let LLM/grounding refuse or state the rule.
@@ -854,6 +907,7 @@ def _parse_decision_tree_inputs(question: str) -> dict[str, Any] | None:
         "income_k": income_k,
         "income_above_40k_flag": income_above_40k_flag,
         "debt_ratio": debt_ratio,
+        "debt_above_threshold_flag": debt_above_threshold_flag,
         "has_guarantor": has_guarantor,
     }
 
@@ -927,6 +981,7 @@ def plan_and_run_calculation(
                 debt_ratio=tree_inputs["debt_ratio"],
                 has_guarantor=tree_inputs["has_guarantor"],
                 income_above_40k_flag=tree_inputs["income_above_40k_flag"],
+                debt_above_threshold_flag=tree_inputs.get("debt_above_threshold_flag"),
             )
             return _attach_evidence(res, [tree_chunk["chunk_id"]])
 
@@ -1075,50 +1130,741 @@ def _extract_numeric_tokens(text: str) -> list[float]:
     return values
 
 
+_DECISION_APPROVE_RE = re.compile(r"\bapprov(?:e|ed|es|ing|al)\b", re.IGNORECASE)
+_DECISION_REJECT_RE = re.compile(r"\breject(?:ed|s|ing|ion)?\b|\bden(?:y|ied|ies)\b|\bdeclin(?:e|ed|es)\b", re.IGNORECASE)
+_DECISION_BOUNDARY_RE = re.compile(
+    r"[,.;:!?()]|\b(?:and|or|but|so|then|because|since|which|while|whereas|if|when)\b|->|→|=>",
+    re.IGNORECASE,
+)
+_DECISION_EXCL_RE = re.compile(r"\b(?:neither|nor|rather\s+than|instead\s+of|unlike)\b", re.IGNORECASE)
+_DECISION_NEG_RE = re.compile(
+    r"\b(?:not|never|no|none|nothing|without|cannot|can't|won't|wouldn't|shouldn't|"
+    r"isn't|aren't|wasn't|weren't|doesn't|don't|didn't|unable\s+to|fail(?:s|ed)?\s+to)\b",
+    re.IGNORECASE,
+)
+_COUNTERFACTUAL_BRANCH_RE = re.compile(
+    r"\b(?:whereas|conversely|on\s+the\s+other\s+hand|in\s+contrast|alternatively|otherwise|"
+    r"other\s+branch|another\s+branch|opposite\s+branch|different\s+branch)\b|"
+    r"\bif\s+[^.;]*\b(?:were|had\s+been)\b|\bhad\s+(?:the\s+)?(?:income|debt|applicant|there)\b|"
+    r"\bwere\s+(?:the|it|income|debt)\b",
+    re.IGNORECASE,
+)
+
+
+def _split_decision_clauses(answer_text: str) -> list[str]:
+    """Split prose into clause units while keeping conditional 'if ..., ...' sentences intact."""
+    cleaned = re.sub(
+        r"\b(?:to\s+(?:check|determine|see|know)\s+)?whether\b[^.;\n,]*",
+        " ",
+        answer_text,
+        flags=re.IGNORECASE,
+    )
+    parts = re.split(r"((?<!\d)[.;\n!?](?!\d))", cleaned)
+    sentences: list[str] = []
+    idx = 0
+    while idx < len(parts):
+        seg = parts[idx].strip()
+        delim = parts[idx + 1] if idx + 1 < len(parts) else ""
+        idx += 2
+        if not seg:
+            continue
+        # Interrogative clauses (e.g. "Approve?") ask rather than state a conclusion.
+        if delim == "?":
+            continue
+        sentences.append(seg)
+
+    discourse_re = re.compile(
+        r"(?=\b(?:whereas|conversely|while|although|however|but|alternatively|otherwise|"
+        r"on\s+the\s+other\s+hand|in\s+contrast)\b)|—|–",
+        re.IGNORECASE,
+    )
+    clauses: list[str] = []
+    for sent in sentences:
+        # Extract parenthetical clauses separately so "(whereas ...)" does not taint the main clause.
+        raw_chunks = re.split(r"(\([^)]*\))", sent)
+        for chunk in raw_chunks:
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            if chunk.startswith("(") and chunk.endswith(")"):
+                chunk = chunk[1:-1].strip()
+            for sub in discourse_re.split(chunk):
+                sub = sub.strip(" ,:")
+                if not sub:
+                    continue
+                # Split comma-joined outcome clauses ("... leads to Reject, not above 0.45 leads to Approve").
+                pieces = [sub]
+                while True:
+                    last = pieces[-1]
+                    comma_split = False
+                    for cm in re.finditer(r",", last):
+                        left = last[: cm.start()]
+                        right = last[cm.end() :].strip()
+                        if (
+                            (_DECISION_APPROVE_RE.search(left) or _DECISION_REJECT_RE.search(left))
+                            and (_DECISION_APPROVE_RE.search(right) or _DECISION_REJECT_RE.search(right))
+                        ):
+                            pieces[-1] = left.strip()
+                            pieces.append(right)
+                            comma_split = True
+                            break
+                    if not comma_split:
+                        break
+                clauses.extend(p for p in pieces if p)
+    return clauses
+
+
+def _is_alternative_branch_clause(clause: str, intermediate: dict[str, Any]) -> bool:
+    c_low = clause.lower()
+    if _COUNTERFACTUAL_BRANCH_RE.search(c_low):
+        return True
+
+    income_branch = str(intermediate.get("income_branch", "")).lower()
+    second_q = str(intermediate.get("second_question", "")).lower()
+    second_branch = str(intermediate.get("second_branch", "")).lower()
+    if not income_branch:
+        return False
+
+    non_selected_patterns: list[str] = []
+    if income_branch == "yes":
+        non_selected_patterns.extend(
+            [
+                r"\bincome\s+(?:is\s+|were\s+)?(?:at\s+or\s+below|not\s+above|<=|under|below)\s*40\s*k?\b",
+                r"\bguarantor\b",
+            ]
+        )
+        if "debt" in second_q:
+            if second_branch == "no":
+                non_selected_patterns.append(
+                    r"(?<!not\s)(?:\b(?:debt(?:\s+to\s+income)?\s+)?ratio\s+(?:is\s+|of\s+|were\s+)?(?:above|>|over|exceeds|greater\s+than)\s*0?\.45\b|"
+                    r"\b(?:debt(?:\s+to\s+income)?\s+)?ratio\s+0?\.45\s+(?:or\s+higher|or\s+more|or\s+above)\b)"
+                )
+            elif second_branch == "yes":
+                non_selected_patterns.append(
+                    r"(?:\b(?:debt(?:\s+to\s+income)?\s+)?ratio\s+(?:is\s+|of\s+|were\s+)?(?:not\s+above|at\s+or\s+below|<=|below|under)\s*0?\.45\b|"
+                    r"\b(?:debt(?:\s+to\s+income)?\s+)?ratio\s+(?:of\s+)?0?\.45\s+(?:or\s+below|or\s+less|or\s+lower|and\s+below)\b)"
+                )
+    elif income_branch == "no":
+        non_selected_patterns.extend(
+            [
+                r"(?<!not\s)\bincome\s+(?:is\s+|were\s+)?(?:above|>|over|greater\s+than)\s*40\s*k?\b",
+                r"\bdebt\s+ratio\b",
+            ]
+        )
+        if "guarantor" in second_q:
+            if second_branch == "yes":
+                non_selected_patterns.append(
+                    r"\b(?:no\s+guarantor|without\s+(?:a\s+)?guarantor|does\s+not\s+have\s+(?:a\s+)?guarantor|guarantor\s+is\s+(?:no|absent))\b"
+                )
+            elif second_branch == "no":
+                non_selected_patterns.append(
+                    r"\b(?:(?:has|have|with)\s+(?:a\s+)?guarantor|guarantor\s+(?:is\s+)?present)\b"
+                )
+
+    has_alt_cond = any(re.search(pat, c_low) for pat in non_selected_patterns)
+    has_rule_frame = bool(
+        re.search(r"\b(?:if|when|had|were|leads?\s+to|results?\s+in|branch|path|would)\b|->|→|=>", c_low)
+    )
+    return has_alt_cond and has_rule_frame
+
+
+def _classify_token_polarity(clause: str, token_start: int) -> str:
+    prefix = clause[:token_start]
+    boundaries = list(_DECISION_BOUNDARY_RE.finditer(prefix))
+    local_start = boundaries[-1].end() if boundaries else 0
+    local_prefix = prefix[local_start:].strip()
+    words = local_prefix.split()
+    if len(words) > 6:
+        local_prefix = " ".join(words[-6:])
+    if _DECISION_EXCL_RE.search(local_prefix):
+        return "excluded"
+    if _DECISION_NEG_RE.search(local_prefix):
+        return "negated"
+    return "positive"
+
+
+def _verify_decision_outcome_text(answer_text: str, calc: CalculationResult) -> list[str]:
+    expected = (calc.expected_outcome or "").lower()
+    if expected not in ("approve", "reject"):
+        return []
+
+    clauses = _split_decision_clauses(answer_text)
+    pos_approve = 0
+    neg_approve = 0
+    pos_reject = 0
+    neg_reject = 0
+
+    for clause in clauses:
+        if _is_alternative_branch_clause(clause, calc.intermediate_values):
+            continue
+        for m in _DECISION_APPROVE_RE.finditer(clause):
+            pol = _classify_token_polarity(clause, m.start())
+            if pol == "positive":
+                pos_approve += 1
+            elif pol == "negated":
+                neg_approve += 1
+        for m in _DECISION_REJECT_RE.finditer(clause):
+            pol = _classify_token_polarity(clause, m.start())
+            if pol == "positive":
+                pos_reject += 1
+            elif pol == "negated":
+                neg_reject += 1
+
+    if expected == "approve":
+        if pos_reject > 0:
+            return [f"Answer states conflicting outcome 'Reject' instead of '{calc.expected_outcome}'."]
+        if neg_approve > 0:
+            return [f"Answer negates expected outcome '{calc.expected_outcome}'."]
+        if pos_approve == 0:
+            return [f"Answer did not state expected decision tree outcome '{calc.expected_outcome}'."]
+        return []
+
+    # expected == "reject"
+    if pos_approve > 0:
+        return [f"Answer states conflicting outcome 'Approve' instead of '{calc.expected_outcome}'."]
+    if neg_reject > 0:
+        return [f"Answer negates expected outcome '{calc.expected_outcome}'."]
+    if pos_reject == 0 and neg_approve == 0:
+        return [f"Answer did not state expected decision tree outcome '{calc.expected_outcome}'."]
+    return []
+
+
+_MONEY_RE = re.compile(
+    r"(?P<dollar>\$\s*)?"
+    r"(?P<num>-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)"
+    r"(?:\s*(?P<scale>thousands?\s+of\s+dollars?|thousand(?:\s+dollars?)?|k(?:\s+dollars?)?|"
+    r"millions?\s+of\s+dollars?|million(?:\s+dollars?)?))?"
+    r"(?:\s*(?P<curr>dollars?))?"
+    r"(?![A-Za-z0-9_])",
+    flags=re.IGNORECASE,
+)
+
+
+def _extract_monetary_mentions(text: str) -> list[dict[str, Any]]:
+    mentions: list[dict[str, Any]] = []
+    for m in _MONEY_RE.finditer(text):
+        has_dollar = bool(m.group("dollar"))
+        scale = (m.group("scale") or "").lower()
+        curr = (m.group("curr") or "").lower()
+        if not (has_dollar or scale or curr):
+            continue
+        raw_num = m.group("num").replace(" ", "").replace(",", "")
+        try:
+            num = float(raw_num)
+        except ValueError:
+            continue
+        if "million" in scale:
+            mult = 1_000_000.0
+        elif "thousand" in scale or scale.startswith("k"):
+            mult = 1_000.0
+        else:
+            mult = 1.0
+        mentions.append(
+            {
+                "raw": m.group(0).strip(),
+                "start": m.start(),
+                "end": m.end(),
+                "dollars": num * mult,
+            }
+        )
+    return mentions
+
+
+def _is_explanatory_house_mention(text: str, mention: dict[str, Any], calc: CalculationResult) -> bool:
+    """Return True only when a monetary mention clearly labels a weight or intermediate term."""
+    val = mention["dollars"]
+    iv = calc.intermediate_values
+    start, end = mention["start"], mention["end"]
+    before = text[max(0, start - 45) : start].lower()
+    after = text[end : min(len(text), end + 45)].lower()
+
+    # Never treat a value after 'final price', 'predicted price', or 'price is' as explanatory.
+    clause_before = re.split(r"[.;\n]", text[:start])[-1].lower()
+    if re.search(r"\b(?:final|predicted)\s+price\b|\bprice\s+(?:is|=)\b", clause_before):
+        return False
+
+    # Marginal per-unit explanations (e.g., "+$2,100 per m2", "subtracts $1,500 per year").
+    if re.search(r"\b(?:per|each|every|extra|additional|adds?|subtracts?|weight)\b", before + " " + after):
+        for coeff_key in ("intercept_k", "area_contribution_k", "age_contribution_k"):
+            if coeff_key in iv and abs(abs(val) - abs(float(iv[coeff_key])) * 1000.0) <= 1.0:
+                return True
+        if abs(abs(val) - 2100.0) <= 1.0 or abs(abs(val) - 1500.0) <= 1.0:
+            return True
+
+    # Explicit LHS term in an addition/subtraction expression before '=' (e.g., "$40,000 + $147,000 - $7,500 = $179,500").
+    if re.match(r"^\s*[+\-]", after) and "=" in after:
+        for coeff_key in ("intercept_k", "area_contribution_k", "age_contribution_k"):
+            if coeff_key in iv and abs(abs(val) - abs(float(iv[coeff_key])) * 1000.0) <= 1.0:
+                return True
+    if "actual_price_k" in iv and abs(val - float(iv["actual_price_k"]) * 1000.0) <= 1.0:
+        if re.search(r"\b(?:actual|sold\s+for)\b", before):
+            return True
+    return False
+
+
+def _verify_house_price_answer(
+    answer_text: str,
+    calc: CalculationResult | None = None,
+    *,
+    expected_dollars: float | None = None,
+    tolerance: float = 1.0,
+) -> list[str]:
+    if calc is not None:
+        pred_d = float(calc.intermediate_values["predicted_dollars"])
+        resid_d = (
+            float(calc.intermediate_values["residual_dollars"])
+            if "residual_dollars" in calc.intermediate_values
+            else None
+        )
+    elif expected_dollars is not None:
+        pred_d = float(expected_dollars)
+        resid_d = None
+    else:
+        return ["Missing house price reference value."]
+
+    mentions = _extract_monetary_mentions(answer_text)
+    if calc is not None:
+        claims = [m for m in mentions if not _is_explanatory_house_mention(answer_text, m, calc)]
+    else:
+        claims = mentions
+
+    # Reject explicit bare-number final/predicted price claims lacking units (e.g., "final price is 17950").
+    for bare_m in re.finditer(
+        r"\b(?:final|predicted)\s+price\s*(?:is|=|:)\s*(?P<dollar>\$\s*)?"
+        r"(?P<num>-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)(?![\d.])"
+        r"(?:\s*(?P<unit>thousands?\s+of\s+dollars?|thousand(?:\s+dollars?)?|k(?:\s+dollars?)?|"
+        r"millions?\s+of\s+dollars?|million(?:\s+dollars?)?|dollars?))?(?![A-Za-z0-9_])",
+        answer_text,
+        flags=re.IGNORECASE,
+    ):
+        if not (bare_m.group("dollar") or bare_m.group("unit")):
+            return [
+                f"House price final statement '{bare_m.group(0)}' is missing currency/scale units or disagrees with ${pred_d:,.0f}."
+            ]
+
+    if not claims:
+        return [
+            f"House price answer must state a price with explicit units matching ${pred_d:,.0f} (e.g. ${pred_d:,.0f} or {pred_d / 1000.0:g} thousand dollars)."
+        ]
+
+    allowed_targets = [pred_d]
+    if resid_d is not None:
+        allowed_targets.extend([resid_d, abs(resid_d)])
+
+    for m in claims:
+        if not any(abs(m["dollars"] - tgt) <= tolerance for tgt in allowed_targets):
+            return [
+                f"House price stated amount '{m['raw']}' (${m['dollars']:,.2f}) contradicts verified Python result ${pred_d:,.2f}."
+            ]
+
+    final_claim = claims[-1]
+    if not any(abs(final_claim["dollars"] - tgt) <= tolerance for tgt in allowed_targets):
+        return [
+            f"Final house price '{final_claim['raw']}' contradicts verified Python result ${pred_d:,.2f}."
+        ]
+    return []
+
+
+_CITATION_SPAN_RE = re.compile(
+    r"\b(?:Table|Figure|Section|Equation|Eq\.?|Page|p\.?)\s+[A0-9]+(?:\.[0-9]+)*\b",
+    re.IGNORECASE,
+)
+_FUNC_ARG_RE = re.compile(r"\b(?:exp|sigmoid|e\^)\s*\([^)]*\)", re.IGNORECASE)
+_UNIT_SUM_RE = re.compile(
+    r"\b(?:sums?|add(?:s|\s+up)?|total(?:s|ing)?)\s+(?:to|of)\s+1(?:\.0+)?\b",
+    re.IGNORECASE,
+)
+_INPUT_ASSIGN_RE = re.compile(
+    r"\b(?:prior(?:\s+probability)?|prevalence|sensitivity|true\s+positive\s+rate|tpr|"
+    r"false\s+positive\s+rate|fpr|population|old\s+weight|learning\s+rate|gradient|"
+    r"numerator|denominator|step(?:\s+size)?|"
+    r"tp|fp|fn|tn|out\s+of)\s*(?:is|was|of|=|:|at|equals)?\s*"
+    r"-?\d+(?:[ ,]\d{3})*(?:\.\d+)?\s*(?:%|percent)?\b",
+    re.IGNORECASE,
+)
+_POP_COUNT_RE = re.compile(
+    r"\b\d+(?:[ ,]\d{3})*(?:\.\d+)?\s+(?:people|patients|individuals|cases|examples|"
+    r"true\s+positives?|false\s+positives?|positive\s+tests?)\b",
+    re.IGNORECASE,
+)
+_PROB_METRICS = {"precision", "recall", "accuracy", "specificity", "f1"}
+_UNIT_NUM_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(-?\d+(?:[ ,]\d{3})*(?:\.\d+)?)\s*(%|percent)?(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+
+
+def _neutralize_non_result_spans(text: str, *, mask_inputs: bool = True, mask_pop_counts: bool = False) -> str:
+    cleaned = _CITATION_SPAN_RE.sub(" ", text)
+    cleaned = _FUNC_ARG_RE.sub(" ", cleaned)
+    cleaned = _UNIT_SUM_RE.sub(" ", cleaned)
+    if mask_inputs:
+        cleaned = _INPUT_ASSIGN_RE.sub(" ", cleaned)
+    if mask_pop_counts:
+        cleaned = _POP_COUNT_RE.sub(" ", cleaned)
+    return cleaned
+
+
+def _extract_unit_numbers(text: str) -> list[dict[str, Any]]:
+    norm = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    norm = re.sub(r"(?<=\d) (?=\d{3}\b)", "", norm)
+    tokens: list[dict[str, Any]] = []
+    for m in _UNIT_NUM_RE.finditer(norm):
+        try:
+            val = float(m.group(1))
+        except ValueError:
+            continue
+        is_pct = bool(m.group(2))
+        tokens.append(
+            {
+                "raw": m.group(0).strip(),
+                "value": val,
+                "is_percent": is_pct,
+                "start": m.start(),
+                "end": m.end(),
+            }
+        )
+    return tokens
+
+
+def _collapse_dual_tokens(tokens: list[dict[str, Any]], *, unit_mode: str, norm_text: str) -> tuple[list[dict[str, Any]], bool]:
+    """Collapse paired decimal/percentage forms like '0.6590 (65.90%)' and flag internal contradictions."""
+    collapsed: list[dict[str, Any]] = []
+    i = 0
+    while i < len(tokens):
+        cur = tokens[i]
+        if i + 1 < len(tokens) and unit_mode == "probability":
+            nxt = tokens[i + 1]
+            between = norm_text[cur["end"] : nxt["start"]].strip().lower()
+            if cur["is_percent"] != nxt["is_percent"] and between in {"(", "/", "or", "i.e.", "or about", ""}:
+                p1 = cur["value"] / 100.0 if cur["is_percent"] else cur["value"]
+                p2 = nxt["value"] / 100.0 if nxt["is_percent"] else nxt["value"]
+                if not (0.0 <= p1 <= 1.0 and 0.0 <= p2 <= 1.0) or abs(p1 - p2) > 0.015:
+                    return [], True
+                collapsed.append(
+                    {
+                        "raw": f"{cur['raw']} ({nxt['raw']})",
+                        "value": p2 if cur["is_percent"] else p1,
+                        "is_percent": False,
+                        "start": cur["start"],
+                        "end": nxt["end"],
+                    }
+                )
+                i += 2
+                continue
+        collapsed.append(cur)
+        i += 1
+    return collapsed, False
+
+
+def _token_to_target_value(tok: dict[str, Any], unit_mode: str) -> float | None:
+    val = tok["value"]
+    if unit_mode == "probability":
+        if tok["is_percent"]:
+            return val / 100.0 if 0.0 <= val <= 100.0 else None
+        return val if 0.0 <= val <= 1.0 else None
+    if tok["is_percent"]:
+        return None
+    return val
+
+
+def _score_labeled_metrics(answer_text: str, targets: dict[str, float], tol: float) -> dict[str, Any]:
+    cleaned = _neutralize_non_result_spans(answer_text, mask_inputs=True, mask_pop_counts=True)
+    metric_re = re.compile(
+        r"\b(precision|recall|accuracy|specificity|f1(?:\s*[-\s]?score)?)\b",
+        re.IGNORECASE,
+    )
+    matches = list(metric_re.finditer(cleaned))
+    if not matches:
+        return {"ok": False, "unscorable": True, "reason": "no_labeled_metrics_found", "extracted": {}}
+
+    extracted: dict[str, float | None] = {}
+    has_invalid_unit = False
+    for idx, m in enumerate(matches):
+        name = "f1" if m.group(1).lower().startswith("f1") else m.group(1).lower()
+        seg_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned)
+        sent_end_m = re.search(r"(?<!\d)[.;\n](?!\d)", cleaned[m.end() : seg_end])
+        if sent_end_m:
+            seg_end = m.end() + sent_end_m.start()
+        segment = cleaned[m.end() : seg_end]
+
+        # Conjoined "Precision and recall are ..." leaves precision segment empty; avoid misassigning recall.
+        if re.match(r"^\s*(?:,|and|&)\s*$", segment, flags=re.IGNORECASE):
+            continue
+
+        if "=" in segment:
+            segment = segment.rsplit("=", 1)[1]
+
+        tokens = _extract_unit_numbers(segment)
+        collapsed, contradicted = _collapse_dual_tokens(tokens, unit_mode="probability", norm_text=segment)
+        if contradicted:
+            return {"ok": False, "unscorable": False, "reason": f"contradictory_dual_value:{name}", "extracted": extracted}
+        if not collapsed:
+            continue
+
+        last_tok = collapsed[-1]
+        val = _token_to_target_value(last_tok, "probability")
+        if val is None:
+            has_invalid_unit = True
+            extracted[name] = None
+        else:
+            extracted[name] = val
+
+    if not extracted and not has_invalid_unit:
+        return {"ok": False, "unscorable": True, "reason": "metrics_without_numeric_values", "extracted": {}}
+
+    for metric_name, target_val in targets.items():
+        got = extracted.get(metric_name)
+        if got is None:
+            return {
+                "ok": False,
+                "unscorable": False,
+                "reason": f"missing_or_invalid_metric:{metric_name}",
+                "extracted": extracted,
+            }
+        if abs(got - target_val) > tol:
+            return {
+                "ok": False,
+                "unscorable": False,
+                "reason": f"metric_mismatch:{metric_name} got={got} expected={target_val}",
+                "extracted": extracted,
+            }
+    return {"ok": True, "unscorable": False, "reason": "matched", "extracted": extracted}
+
+
+def _score_softmax_list(answer_text: str, targets: list[float], tol: float) -> dict[str, Any]:
+    cleaned = _neutralize_non_result_spans(answer_text, mask_inputs=False, mask_pop_counts=False)
+    # Mask input score lists and per-score arrow prefixes ("scores of 2.0, 1.0, and 0.1", "for score 0.1:").
+    cleaned = re.sub(
+        r"\b(?:raw\s+)?(?:scores?|logits?|inputs?)\s*(?:of|=|:|are|is)?\s*\[?\s*"
+        r"-?\d+(?:\.\d+)?(?:\s*(?:,\s*(?:and\s+)?|\band\b\s*)-?\d+(?:\.\d+)?)+\s*\]?",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:raw\s+)?(?:scores?|logits?|inputs?)\s*(?:of|=|:|is)?\s*-?\d+(?:\.\d+)?\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"(?:^|[\n,;•\-]\s*)(?:for\s+)?-?\d+(?:\.\d+)?\s*(?:->|→|=>|:)\s*",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+
+    clauses = [c.strip() for c in re.split(r"(?<!\d)[.;\n](?!\d)", cleaned) if c.strip()]
+    clause_probs: list[list[float]] = []
+    all_probs: list[float] = []
+    for clause in clauses:
+        sub = clause.rsplit("=", 1)[1] if "=" in clause else clause
+        toks = _extract_unit_numbers(sub)
+        collapsed, contradicted = _collapse_dual_tokens(toks, unit_mode="probability", norm_text=sub)
+        if contradicted:
+            return {"ok": False, "unscorable": False, "reason": "contradictory_dual_probability", "extracted": []}
+        vals: list[float] = []
+        for tok in collapsed:
+            p = _token_to_target_value(tok, "probability")
+            if p is not None:
+                vals.append(p)
+        if vals:
+            clause_probs.append(vals)
+            all_probs.extend(vals)
+
+    if not all_probs:
+        return {"ok": False, "unscorable": True, "reason": "no_probabilities_found", "extracted": []}
+
+    n = len(targets)
+    full_groups = [grp for grp in clause_probs if len(grp) >= n]
+    if full_groups:
+        candidate = full_groups[-1][-n:]
+    elif len(all_probs) >= n:
+        candidate = all_probs[-n:]
+    else:
+        return {
+            "ok": False,
+            "unscorable": False,
+            "reason": f"missing_probability_values: got {len(all_probs)} expected {n}",
+            "extracted": all_probs,
+        }
+
+    if not all(abs(got - exp) <= tol for got, exp in zip(candidate, targets)):
+        return {
+            "ok": False,
+            "unscorable": False,
+            "reason": f"softmax_mismatch: got={candidate} expected={targets}",
+            "extracted": candidate,
+        }
+    return {"ok": True, "unscorable": False, "reason": "matched", "extracted": candidate}
+
+
+def _score_scalar_result(
+    answer_text: str,
+    target: float,
+    tol: float,
+    *,
+    unit_mode: str,
+) -> dict[str, Any]:
+    cleaned = _neutralize_non_result_spans(
+        answer_text,
+        mask_inputs=True,
+        mask_pop_counts=(unit_mode == "probability"),
+    )
+    clauses = [c.strip() for c in re.split(r"(?<!\d)[.;\n!?](?!\d)", cleaned) if c.strip()]
+    clause_candidates: list[float | None] = []
+    saw_numeric_attempt = False
+
+    for clause in clauses:
+        sub = clause.rsplit("=", 1)[1] if "=" in clause else clause
+        toks = _extract_unit_numbers(sub)
+        collapsed, contradicted = _collapse_dual_tokens(toks, unit_mode=unit_mode, norm_text=sub)
+        if contradicted:
+            return {"ok": False, "unscorable": False, "reason": "contradictory_dual_value", "extracted": None}
+        if not collapsed:
+            continue
+        saw_numeric_attempt = True
+        val = _token_to_target_value(collapsed[-1], unit_mode)
+        clause_candidates.append(val)
+
+    if not saw_numeric_attempt:
+        return {"ok": False, "unscorable": True, "reason": "no_numeric_result_found", "extracted": None}
+
+    final_val = clause_candidates[-1]
+    if final_val is None:
+        return {"ok": False, "unscorable": False, "reason": f"invalid_unit_for_{unit_mode}", "extracted": None}
+    if abs(final_val - target) > tol:
+        return {
+            "ok": False,
+            "unscorable": False,
+            "reason": f"scalar_mismatch: got={final_val} expected={target}",
+            "extracted": final_val,
+        }
+    return {"ok": True, "unscorable": False, "reason": "matched", "extracted": final_val}
+
+
+def score_calculation_response(
+    answer_text: str,
+    expected_calc: dict[str, Any],
+    question_text: str = "",
+) -> dict[str, Any]:
+    """Score a natural-language calculation answer against a structured numerical reference."""
+    if not isinstance(answer_text, str) or not answer_text.strip():
+        return {"ok": False, "unscorable": True, "reason": "empty_answer", "extracted": None}
+    if answer_text.strip() == "I could not find that information in the supplied book.":
+        return {"ok": False, "unscorable": False, "reason": "refusal", "extracted": None}
+
+    fn_name = str(expected_calc.get("function_name", ""))
+    tol = float(expected_calc.get("tolerance", 1e-3))
+
+    if fn_name == "calculate_house_price":
+        errs = _verify_house_price_answer(
+            answer_text,
+            expected_dollars=float(expected_calc["result"]),
+            tolerance=float(expected_calc.get("tolerance", 1.0)),
+        )
+        return {
+            "ok": not errs,
+            "unscorable": False,
+            "reason": errs[0] if errs else "matched",
+            "extracted": [m["raw"] for m in _extract_monetary_mentions(answer_text)],
+        }
+
+    if fn_name == "evaluate_decision_tree":
+        fake_calc = CalculationResult(
+            function_name="evaluate_decision_tree",
+            formula="",
+            substituted="",
+            intermediate_values=expected_calc.get("intermediate_values", {}),
+            result=str(expected_calc.get("outcome", expected_calc.get("result", ""))),
+            unit="decision",
+            summary_text="",
+            expected_outcome=str(expected_calc.get("outcome", expected_calc.get("result", ""))),
+        )
+        errs = _verify_decision_outcome_text(answer_text, fake_calc)
+        return {
+            "ok": not errs,
+            "unscorable": False,
+            "reason": errs[0] if errs else "matched",
+            "extracted": fake_calc.expected_outcome,
+        }
+
+    metric_targets = {
+        k: float(v)
+        for k, v in expected_calc.items()
+        if k in _PROB_METRICS and isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+    if not metric_targets and isinstance(expected_calc.get("result"), dict):
+        metric_targets = {
+            k: float(v)
+            for k, v in expected_calc["result"].items()
+            if k in _PROB_METRICS and isinstance(v, (int, float)) and not isinstance(v, bool)
+        }
+    if metric_targets:
+        return _score_labeled_metrics(answer_text, metric_targets, tol)
+
+    target = expected_calc.get("result")
+    if isinstance(target, list):
+        return _score_softmax_list(answer_text, [float(x) for x in target], tol)
+
+    if isinstance(target, (int, float)) and not isinstance(target, bool):
+        prob_fns = {"calculate_bayes_posterior", "calculate_sigmoid"}
+        unit_mode = (
+            "probability"
+            if fn_name in prob_fns or str(expected_calc.get("unit", "")).lower() in ("probability", "proportion")
+            else "scalar"
+        )
+        return _score_scalar_result(answer_text, float(target), tol, unit_mode=unit_mode)
+
+    return {"ok": False, "unscorable": True, "reason": "unsupported_reference_schema", "extracted": None}
+
+
 def verify_answer_against_calculation(answer_text: str, calc: CalculationResult) -> list[str]:
     """Verify that LLM prose does not contradict the Python-computed calculation."""
-    errors: list[str] = []
     if calc.expected_outcome:
-        expected = calc.expected_outcome.lower()
-        other = "approve" if expected == "reject" else "reject"
-        ans_low = answer_text.lower()
-        if not re.search(rf"\b{re.escape(expected)}(?:ed|s)?\b", ans_low):
-            errors.append(f"Answer did not state expected decision tree outcome '{calc.expected_outcome}'.")
-        elif re.search(rf"\b(?:outcome|loan|decision|leads\s+to)\b[^.\n]*\b{re.escape(other)}(?:ed|s)?\b", ans_low):
-            errors.append(f"Answer appears to state conflicting outcome '{other}' instead of '{calc.expected_outcome}'.")
-        return errors
+        return _verify_decision_outcome_text(answer_text, calc)
+
+    if calc.function_name == "calculate_house_price":
+        return _verify_house_price_answer(answer_text, calc, tolerance=1.0)
+
+    if calc.function_name == "calculate_softmax" and isinstance(calc.result, list):
+        scored = _score_softmax_list(answer_text, [float(x) for x in calc.result], tol=0.005)
+        return [] if scored["ok"] else [scored["reason"]]
+
+    if calc.function_name == "calculate_confusion_metrics" and isinstance(calc.result, dict):
+        # Verify any named metrics present in prose, and ensure at least one target metric appears accurately.
+        cleaned = _neutralize_non_result_spans(answer_text, mask_inputs=True, mask_pop_counts=True)
+        mentioned = {
+            m.lower()
+            for m in re.findall(r"\b(precision|recall|accuracy|specificity|f1)\b", cleaned, flags=re.IGNORECASE)
+            if m.lower() in calc.result
+        }
+        if mentioned:
+            sub_targets = {m: float(calc.result[m]) for m in mentioned}
+            scored = _score_labeled_metrics(answer_text, sub_targets, tol=0.015)
+            return [] if scored["ok"] else [scored["reason"]]
+
+    if isinstance(calc.result, (int, float)) and not isinstance(calc.result, bool):
+        target = float(calc.result)
+        unit_mode = "probability" if calc.function_name in {"calculate_bayes_posterior", "calculate_sigmoid"} else "scalar"
+        tol = max(0.01 if unit_mode == "scalar" else 0.005, abs(target) * 0.015)
+        scored = _score_scalar_result(answer_text, target, tol, unit_mode=unit_mode)
+        if scored["ok"]:
+            return []
+        if scored["unscorable"]:
+            return ["Calculated question answered without stating any numeric result."]
+        return [scored["reason"]]
 
     if not calc.expected_numbers:
-        return errors
+        return []
 
     nums_in_answer = _extract_numeric_tokens(answer_text)
     if not nums_in_answer:
-        errors.append("Calculated question answered without stating any numeric result.")
-        return errors
+        return ["Calculated question answered without stating any numeric result."]
 
-    # Detect dangerous unit conflation on house-price output (e.g. "179.5 dollars" instead of thousands/dollars).
-    if calc.function_name == "calculate_house_price":
-        predicted_k = calc.intermediate_values.get("predicted_thousands_of_dollars")
-        predicted_d = calc.intermediate_values.get("predicted_dollars")
-        if predicted_k is not None and predicted_d is not None:
-            bad_unit = re.search(
-                rf"\b{re.escape(_format_num(float(predicted_k)))}\s*dollars\b(?!\s*\()|\${re.escape(_format_num(float(predicted_k)))}\b(?!\s*thousand)",
-                answer_text,
-                flags=re.IGNORECASE,
-            )
-            if bad_unit and "thousand" not in answer_text.lower() and not any(abs(n - float(predicted_d)) <= 1.0 for n in nums_in_answer):
-                errors.append(
-                    f"House price answer confused units: wrote {predicted_k} dollars instead of {predicted_k} thousand dollars / {predicted_d} dollars."
-                )
-
-    matched = False
     for target in calc.expected_numbers:
         tol = max(0.5 if isinstance(target, float) and target >= 10 else 0.02, abs(float(target)) * 0.015)
         if any(abs(num - float(target)) <= tol for num in nums_in_answer):
-            matched = True
-            break
-    if not matched:
-        errors.append(
-            f"Answer numeric output did not match Python-computed target values {calc.expected_numbers}."
-        )
-    return errors
+            return []
+    return [f"Answer numeric output did not match Python-computed target values {calc.expected_numbers}."]
