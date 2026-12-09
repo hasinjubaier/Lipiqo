@@ -1,4 +1,4 @@
-# Architecture — NidusLab Grounded PDF Chatbot
+﻿# Architecture — NidusLab Grounded PDF Chatbot
 
 The system is split into two distinct pipelines so expensive PDF parsing, figure crop inspection, chunk validation, and index construction happen once offline, while online `POST /ask` requests run deterministically over persisted artifacts with a lifespan-cached retriever, allowlisted Python calculations, and strict post-generation citation and claim verification.
 
@@ -82,3 +82,4 @@ Client POST /ask {"question": str} ---> src/api.py (FastAPI + GET /health)
 - **Searchable Vector-Drawn Figures Without Runtime Vision Calls:** The textbook's 18 figures are drawn as vector paths in the PDF rather than embedded image files. At Stage 1, 2x PNG crops (`output/assets/*.png`) were rendered for human review in `output/review.html` and paired with figure descriptions in `src/layout.py`; additionally, `tree_paths()` in `src/extract.py` programmatically reconstructs all 4 decision paths of `Figure 7.1.1` from PyMuPDF line segments and edge labels so runtime `/ask` calls need no vision API.
 - **Deterministic Math in Python (Not in the LLM):** LLMs frequently mis-multiply decimals, drop thousand-dollar scaling (`$179,500` vs `$17,950`), or mis-traverse multi-step trees (`income > 40k`, `debt ratio = 0.45` vs `0.50`, `income == 40k` -> guarantor). Computing exact results in `src/calculate.py` and verifying every LLM claim back against Python intermediate/final values prevents silent arithmetic errors while enforcing step-by-step explanations.
 - **Strict Separation of PDF Page Numbers (`1–48`) vs Printed Page Numbers (`+4` offset):** PDF pages `1–4` are the cover, Roman-numeral front matter (`ii`–`iii`), and table of contents, so printed page `1` starts on PDF page `5` (`PDF page = printed page + 4`). The NidusLab API contract requires `page` in `1..48` (the PDF viewer page), which is validated across Stage 1 extraction, Stage 2 chunking (`MIN_PAGE = 1`, `MAX_PAGE = 48`), Stage 3 citation integrity checks, and Stage 5 Pydantic schema (`SourceItem.page: StrictInt`).
+

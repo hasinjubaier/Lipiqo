@@ -1,4 +1,4 @@
-# AI use during development
+﻿# AI use during development
 
 ## Stage 1 record
 
@@ -92,3 +92,4 @@ Google Antigravity verified live execution against Groq (`openai_compatible` con
    - Caught Stage 1 hyphenation corruption (`"gradientdescent"`, `"eigen-value"`) and non-visual extraction ordering via `test_hyphenation_cleanliness` and PDF comparison.
    - Caught sentence-splitting and monetary regex bugs on `"0.50."` and `"179.5 thousand dollars"` via unit tests.
    - Caught live Groq `max_tokens=512` JSON truncation (`HTTP 400 json_validate_failed`), softmax `(≈66%)` dual-token pairing crash in `s4_calc_05`, and bare `"$179,500"` answers missing derivation steps on Mr. X Q3 through real Stage 4/5 live runs.
+

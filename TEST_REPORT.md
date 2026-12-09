@@ -1,4 +1,4 @@
-# Test Report — NidusLab Grounded PDF Chatbot
+﻿# Test Report — NidusLab Grounded PDF Chatbot
 
 All counts, responses, errors, and latencies in this report are taken directly from saved artifacts in `output/`, live `POST /ask` verification via FastAPI `TestClient`, and the automated `unittest` suite.
 
@@ -180,3 +180,4 @@ Executed live via FastAPI `TestClient(app)` with lifespan startup (`{"status": "
 - **Observed failure:** On initial Phase 5A live testing (`"House-price model: 70 m2, 5 years old. Price?"`), the model returned only `"$179,500"` — numerically right but violating Requirement #6 ("show the working"). Separately, live qualitative evaluation produced 7 literal substring mismatches (`8/15` automated) when the LLM emitted Unicode non-breaking hyphens (`U+2011`) or valid paraphrases.
 - **Root cause:** `build_grounded_prompts()` gave an example `"e.g., $179,500 or 179.5 thousand dollars"` that nudged terse responses to omit derivation steps, while `src/eval_stage4.py` uses raw `kw.lower() in answer.lower()` checks.
 - **Fix & outcome:** Updated `build_grounded_prompts()` (`src/answer.py`) and added unit regression `test_build_grounded_prompts_enforces_show_working_when_calc_present`. Re-running Q3 live via both CLI and `POST /ask` now yields full formula, substitution, intermediate products, `179.5 thousand dollars`, and `$179,500`. Literal keyword-match brittleness remains documented openly above.
+

@@ -1,4 +1,4 @@
-# Project handoff
+﻿# Project handoff
 
 Act as a Python engineering partner. Explain each change to the candidate in English, with commands and filenames. Code and project documentation should use English. Work in the open NidusLab folder. Preserve the existing extractor and its regression tests. Inspect the task in reference/ and the code before editing. The textbook in data/ is the sole answer source. Do not index the task PDF, test fixtures, AI notes or README.
 
@@ -20,3 +20,4 @@ Check for a working Python 3.12 environment. Reuse .venv or create it locally an
 - Answering. Use only retrieved sources. Compute supported arithmetic in Python using safe, named functions and show work and units. Correct false premises with evidence. When unsupported, state the book does not supply the answer and return an empty sources array. Do not hard-code test answers.
 - FastAPI. Implement POST /ask accepting {"question":"..."} and returning {"answer":"...", "sources":[{"section":"7.1 Decision Trees","page":33,"type":"figure","label":"Figure 7.1.1"}]}. Keep label empty for formula and text. Validate blank input and handle file, index and model failures separately from unsupported questions. Use environment variables for keys.
 - Evaluation and delivery. Run at least 4 questions each on text, tables, figures, calculations and unsupported topics. Count correct answers, inspect citations, log genuine errors and analyze at least three actual failures, including earlier iterations if clearly marked. Produce the required README.md, ARCHITECTURE.md, TEST_REPORT.md and AI_USAGE.md. Prepare a private GitHub repository and a 3–5 minute video covering a table, a figure and a calculation. The candidate controls publication and submission.
+

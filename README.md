@@ -1,4 +1,4 @@
-# Machine Learning Essentials — NidusLab Grounded PDF Chatbot
+﻿# Machine Learning Essentials — NidusLab Grounded PDF Chatbot
 
 A grounded question-answering service for `data/Machine_Learning_Essentials.pdf` (48 pages) built with Python, PyMuPDF, FAISS, BM25, deterministic Python calculation helpers, configurable LLM providers, and FastAPI.
 
@@ -113,3 +113,4 @@ Only `data/Machine_Learning_Essentials.pdf` is indexed as source truth. Keep the
 3. **Free-tier Groq TPM throttling:** Sequential live bursts (25 calls) can hit Groq tokens-per-minute limits (observed `18/25` HTTP 429 failures on `openai/gpt-oss-20b` at 8,000 TPM before `_post_with_429_retry()` backoff was added). Heavy traffic on low-TPM free keys can still exceed retry budgets.
 4. **Qualitative keyword-evaluation brittleness (`src/eval_stage4.py`):** Strict literal substring checks scored `8/15` on `text`/`table`/`figure` even when all `15/15` live answers were judged factually accurate on manual inspection—caused by valid paraphrases and LLM output of Unicode non-breaking hyphens (`U+2011`, e.g., `Q‑learning`, `degree‑1`) instead of ASCII hyphens.
 5. **Windows Application Control dependency pins on Python 3.14:** Newer wheels (`transformers>=5.0`, `faiss-cpu>=1.13.2`, `uvicorn[standard]`) load blocked native extensions on this host, so versions are pinned tightly in [requirements.txt](requirements.txt).
+
