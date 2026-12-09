@@ -1527,8 +1527,14 @@ def _extract_unit_numbers(text: str) -> list[dict[str, Any]]:
     return tokens
 
 
+_DUAL_TOKEN_SEP_RE = re.compile(
+    r"^\s*(?:\(?\s*(?:≈|~|about|approx\.?|approximately|roughly|i\.e\.?|or(?:\s+about)?|/)\s*|\()\s*$",
+    re.IGNORECASE,
+)
+
+
 def _collapse_dual_tokens(tokens: list[dict[str, Any]], *, unit_mode: str, norm_text: str) -> tuple[list[dict[str, Any]], bool]:
-    """Collapse paired decimal/percentage forms like '0.6590 (65.90%)' and flag internal contradictions."""
+    """Collapse paired decimal/percentage forms like '0.6590 (65.90%)' or '0.659 (≈66%)' and flag internal contradictions."""
     collapsed: list[dict[str, Any]] = []
     i = 0
     while i < len(tokens):
@@ -1536,7 +1542,7 @@ def _collapse_dual_tokens(tokens: list[dict[str, Any]], *, unit_mode: str, norm_
         if i + 1 < len(tokens) and unit_mode == "probability":
             nxt = tokens[i + 1]
             between = norm_text[cur["end"] : nxt["start"]].strip().lower()
-            if cur["is_percent"] != nxt["is_percent"] and between in {"(", "/", "or", "i.e.", "or about", ""}:
+            if cur["is_percent"] != nxt["is_percent"] and (not between or _DUAL_TOKEN_SEP_RE.fullmatch(between)):
                 p1 = cur["value"] / 100.0 if cur["is_percent"] else cur["value"]
                 p2 = nxt["value"] / 100.0 if nxt["is_percent"] else nxt["value"]
                 if not (0.0 <= p1 <= 1.0 and 0.0 <= p2 <= 1.0) or abs(p1 - p2) > 0.015:
@@ -1655,20 +1661,44 @@ def _score_softmax_list(answer_text: str, targets: list[float], tol: float) -> d
         flags=re.IGNORECASE,
     )
 
+    n = len(targets)
     clauses = [c.strip() for c in re.split(r"(?<!\d)[.;\n](?!\d)", cleaned) if c.strip()]
     clause_probs: list[list[float]] = []
     all_probs: list[float] = []
     for clause in clauses:
         sub = clause.rsplit("=", 1)[1] if "=" in clause else clause
-        toks = _extract_unit_numbers(sub)
-        collapsed, contradicted = _collapse_dual_tokens(toks, unit_mode="probability", norm_text=sub)
-        if contradicted:
-            return {"ok": False, "unscorable": False, "reason": "contradictory_dual_probability", "extracted": []}
-        vals: list[float] = []
-        for tok in collapsed:
-            p = _token_to_target_value(tok, "probability")
-            if p is not None:
-                vals.append(p)
+        # Handle trailing/summary parenthetical vector restatements like "0.659, 0.242, and 0.099 (≈66%, 24%, 10%)".
+        paren_matches = list(re.finditer(r"\(([^)]*)\)", sub))
+        main_text = re.sub(r"\([^)]*\)", " ", sub)
+        main_vals = [
+            p
+            for tok in _extract_unit_numbers(main_text)
+            if (p := _token_to_target_value(tok, "probability")) is not None
+        ]
+        handled_summary_paren = False
+        if len(main_vals) >= n and paren_matches:
+            for pm in paren_matches:
+                p_vals = [
+                    p
+                    for tok in _extract_unit_numbers(pm.group(1))
+                    if (p := _token_to_target_value(tok, "probability")) is not None
+                ]
+                if len(p_vals) == n:
+                    if not all(abs(a - b) <= 0.015 for a, b in zip(main_vals[-n:], p_vals)):
+                        return {"ok": False, "unscorable": False, "reason": "contradictory_dual_probability", "extracted": []}
+                    handled_summary_paren = True
+        if handled_summary_paren:
+            vals = main_vals
+        else:
+            toks = _extract_unit_numbers(sub)
+            collapsed, contradicted = _collapse_dual_tokens(toks, unit_mode="probability", norm_text=sub)
+            if contradicted:
+                return {"ok": False, "unscorable": False, "reason": "contradictory_dual_probability", "extracted": []}
+            vals = []
+            for tok in collapsed:
+                p = _token_to_target_value(tok, "probability")
+                if p is not None:
+                    vals.append(p)
         if vals:
             clause_probs.append(vals)
             all_probs.extend(vals)
@@ -1676,7 +1706,6 @@ def _score_softmax_list(answer_text: str, targets: list[float], tol: float) -> d
     if not all_probs:
         return {"ok": False, "unscorable": True, "reason": "no_probabilities_found", "extracted": []}
 
-    n = len(targets)
     full_groups = [grp for grp in clause_probs if len(grp) >= n]
     if full_groups:
         candidate = full_groups[-1][-n:]

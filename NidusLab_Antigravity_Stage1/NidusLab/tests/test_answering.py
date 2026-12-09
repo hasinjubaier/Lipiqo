@@ -336,6 +336,40 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
         self.assertNotIn("AIza-fake-secret", gem_calls["url"])
         self.assertEqual(gem_calls["headers"]["x-goog-api-key"], "AIza-fake-secret")
 
+    def test_http_429_rate_limit_retries_with_backoff(self) -> None:
+        cfg = resolve_llm_config(
+            env={"LLM_PROVIDER": "groq", "LLM_MODEL": "openai/gpt-oss-20b", "LLM_API_KEY": "gsk-test-secret"},
+            dotenv_path=Path(tempfile.gettempdir()) / "none.env",
+        )
+        attempts = {"n": 0}
+
+        def flaky_429_post(url: str, *, headers: dict, json: dict, timeout: float):
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                return FakeHTTPResponse(429, None, text="Rate limit reached. Please try again in 2.5s.")
+            return FakeHTTPResponse(
+                200,
+                {"choices": [{"message": {"content": '{"supported": true, "answer": "Recovered.", "cited_chunk_ids": ["c1"]}'}}]},
+            )
+
+        with mock.patch("src.llm.time.sleep") as sleep_mock:
+            out = OpenAICompatibleLLMClient(cfg, post_fn=flaky_429_post).generate_grounded_json(
+                system_prompt="s", user_prompt="u"
+            )
+        self.assertEqual(out["answer"], "Recovered.")
+        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self.assertAlmostEqual(sleep_mock.call_args_list[0].args[0], 3.0)
+
+        def always_429_post(url: str, *, headers: dict, json: dict, timeout: float):
+            return FakeHTTPResponse(429, None, text="Rate limit reached. Please try again in 1.0s.")
+
+        with mock.patch("src.llm.time.sleep"):
+            with self.assertRaises(ProviderError):
+                OpenAICompatibleLLMClient(cfg, post_fn=always_429_post).generate_grounded_json(
+                    system_prompt="s", user_prompt="u"
+                )
+
 
 class TestEvidenceSelectionAndGrounding(unittest.TestCase):
     """End-to-end offline tests on real textbook index and Stage 4 regression/eval cases."""
@@ -837,6 +871,9 @@ class TestEvidenceSelectionAndGrounding(unittest.TestCase):
         # 4. Ordered softmax probabilities ([0.659001, 0.242433, 0.098566], tol 0.002)
         sm_spec = s4_items["s4_calc_05"]["expected_calculation"]
         self.assertTrue(score_calculation_response("Converting scores 2.0, 1.0, and 0.1 gives probabilities 65.90%, 24.24%, and 9.86%, which sum to 1.0.", sm_spec)["ok"])
+        self.assertTrue(score_calculation_response("The softmax of scores 2.0, 1.0, and 0.1 yields probabilities of approximately 0.659, 0.242, and 0.099 (≈66%, 24%, 10%).", sm_spec)["ok"])
+        self.assertTrue(score_calculation_response("The softmax probabilities are 0.659 (≈66%), 0.242 (≈24%), and 0.099 (≈10%).", sm_spec)["ok"])
+        self.assertFalse(score_calculation_response("The softmax probabilities are 0.659, 0.242, and 0.099 (50%, 30%, 20%).", sm_spec)["ok"])
         self.assertFalse(score_calculation_response("For raw scores 2.0, 1.0, and 0.1, the first two probabilities are 0.659 and 0.242.", sm_spec)["ok"])  # missing 3rd despite 0.1 in input
         self.assertFalse(score_calculation_response("The softmax probabilities are 0.2424, 0.6590, and 0.0986.", sm_spec)["ok"])  # swapped order
         self.assertFalse(score_calculation_response("The softmax probabilities are 0.659, 0.242, and 0.150.", sm_spec)["ok"])  # wrong final value
@@ -958,6 +995,31 @@ class TestEvidenceSelectionAndGrounding(unittest.TestCase):
         )
         res = answer_question("Why does Ridge regression set weights to exactly zero?", retriever=self.retriever, llm=llm_corrected)
         self.assertEqual(res["sources"], [{"section": "3.5 Regularisation", "page": 18, "type": "table", "label": "Table 3.5.1"}])
+
+    def test_build_grounded_prompts_enforces_show_working_when_calc_present(self) -> None:
+        question = "House-price model: 70 m2, 5 years old. Price?"
+        selected, _ = select_evidence(question, self.retriever)
+        calc_result = plan_and_run_calculation(question, selected)
+        self.assertIsNotNone(calc_result)
+
+        sys_p, usr_p = build_grounded_prompts(question, selected, calc_result=calc_result)
+        self.assertIn("<python_calculation>", usr_p)
+        calc_block = usr_p.split("<python_calculation>", 1)[1].split("</python_calculation>", 1)[0]
+
+        for text_block in (sys_p.lower(), calc_block.lower()):
+            self.assertIn("formula", text_block)
+            self.assertIn("substituted numbers", text_block)
+            self.assertIn("intermediate calculation", text_block)
+            self.assertIn("final result", text_block)
+            self.assertIn("units", text_block)
+            self.assertIn("never", text_block)
+            self.assertIn("bare number", text_block)
+
+        self.assertIn("40 + (2.1 * 70) + (-1.5 * 5)", calc_block)
+        self.assertIn("179500 (dollars)", calc_block)
+
+        _, usr_no_calc = build_grounded_prompts("What is overfitting?", self.retriever.search("overfitting", top_k=2))
+        self.assertNotIn("<python_calculation>", usr_no_calc)
 
 
 if __name__ == "__main__":

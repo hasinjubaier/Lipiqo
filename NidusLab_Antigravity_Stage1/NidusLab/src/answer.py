@@ -535,8 +535,10 @@ def build_grounded_prompts(
         f'{{"supported": false, "answer": "{UNSUPPORTED_ANSWER}", "cited_chunk_ids": []}}.\n'
         "3. If the question states a false premise that conflicts with the evidence, state clearly what is false "
         "and correct it using the evidence.\n"
-        "4. Every numeric calculation result, intermediate step, and unit in <python_calculation> is verified "
-        "in Python. State the formula, substituted numbers, intermediate values, final result, and units accurately.\n"
+        "4. Whenever <python_calculation> is present, you MUST ALWAYS show the working step by step: "
+        "state the book's formula or model, the substituted numbers, the intermediate calculation steps, "
+        "and the final result with its exact units (NEVER return a bare number alone). "
+        "Every numeric result, intermediate step, and unit must match <python_calculation> accurately.\n"
         "5. Cite only the exact evidence id values from the provided <evidence> tags that support your claims.\n"
         'Return strictly valid JSON with keys: "supported" (boolean), "answer" (string), '
         '"cited_chunk_ids" (array of strings).'
@@ -544,11 +546,16 @@ def build_grounded_prompts(
 
     parts = [f"<question>\n{question}\n</question>", _format_evidence_block(selected_chunks)]
     if calc_result is not None:
+        working_instruction = (
+            "instruction: ALWAYS show your working step by step — include the book's formula or model, "
+            "the substituted numbers, the intermediate calculation, and the final result with units "
+            "(NEVER return a bare number alone).\n"
+        )
         exact_hint = ""
         if calc_result.function_name == "calculate_house_price":
             exact_hint = (
-                "State the exact converted dollar amount and unit without rounding "
-                "(e.g., $179,500 or 179.5 thousand dollars).\n"
+                "State the exact converted dollar amount and unit without rounding alongside your step-by-step working "
+                "(e.g., show the full steps to $179,500 / 179.5 thousand dollars — never output a bare number alone).\n"
             )
         parts.append(
             "<python_calculation>\n"
@@ -556,6 +563,7 @@ def build_grounded_prompts(
             f"required_evidence_ids: {json.dumps(calc_result.required_evidence_ids)}\n"
             f"{calc_result.summary_text}\n"
             f"result: {calc_result.result} ({calc_result.unit})\n"
+            f"{working_instruction}"
             f"{exact_hint}"
             "</python_calculation>"
         )
@@ -811,7 +819,7 @@ def answer_question(
     model_output = active_llm.generate_grounded_json(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        max_tokens=512,
+        max_tokens=1024,
     )
 
     supported = model_output.get("supported")

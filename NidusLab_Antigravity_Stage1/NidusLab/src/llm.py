@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Callable
 from urllib.parse import urlparse
 
@@ -113,6 +114,25 @@ def _redact_secret(text: str, secret: str) -> str:
     return text.replace(secret, "[REDACTED]")
 
 
+def _retry_delay_from_429(resp: Any, attempt: int) -> float:
+    """Compute bounded wait seconds from Retry-After header or provider message."""
+    headers = getattr(resp, "headers", None) or {}
+    retry_after = headers.get("Retry-After") or headers.get("retry-after")
+    if retry_after is not None:
+        try:
+            return min(20.0, max(1.0, float(retry_after) + 0.5))
+        except (TypeError, ValueError):
+            pass
+    body_text = str(getattr(resp, "text", "") or "")
+    m = re.search(r"try again in\s+(\d+(?:\.\d+)?)\s*(ms|s)?", body_text, flags=re.IGNORECASE)
+    if m:
+        val = float(m.group(1))
+        if (m.group(2) or "s").lower() == "ms":
+            val /= 1000.0
+        return min(20.0, max(1.0, val + 0.5))
+    return min(20.0, 2.0 * (attempt + 1))
+
+
 def parse_model_json(raw_text: str) -> dict[str, Any]:
     """Parse strict JSON object from model text, allowing single fenced block."""
     if not isinstance(raw_text, str) or not raw_text.strip():
@@ -139,6 +159,49 @@ def parse_model_json(raw_text: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise MalformedModelOutputError("Model output JSON must be an object.")
     return payload
+
+
+def _post_with_429_retry(
+    post_fn: Callable[..., Any],
+    *,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    provider_label: str,
+    api_key: str,
+    timeout_seconds: float,
+    max_429_retries: int = 3,
+) -> Any:
+    """Execute a JSON POST with bounded backoff retries on HTTP 429 rate limits."""
+    resp = None
+    for attempt in range(max_429_retries + 1):
+        try:
+            resp = post_fn(
+                url,
+                headers=headers,
+                json=body,
+                timeout=timeout_seconds,
+            )
+        except requests.Timeout as exc:
+            raise ProviderTimeoutError(
+                f"LLM provider '{provider_label}' timed out after {timeout_seconds}s."
+            ) from exc
+        except requests.RequestException as exc:
+            msg = _redact_secret(str(exc), api_key)
+            raise ProviderError(f"LLM request failed for '{provider_label}': {msg}") from exc
+
+        if getattr(resp, "status_code", 0) == 429 and attempt < max_429_retries:
+            time.sleep(_retry_delay_from_429(resp, attempt))
+            continue
+        break
+
+    assert resp is not None
+    if getattr(resp, "status_code", 0) >= 400:
+        detail = _redact_secret(str(getattr(resp, "text", ""))[:240], api_key)
+        raise ProviderError(
+            f"LLM provider '{provider_label}' returned HTTP {resp.status_code}: {detail}"
+        )
+    return resp
 
 
 class BaseLLMClient(ABC):
@@ -190,26 +253,15 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
             "response_format": {"type": "json_object"},
         }
 
-        try:
-            resp = self._post(
-                url,
-                headers=headers,
-                json=body,
-                timeout=self.config.timeout_seconds,
-            )
-        except requests.Timeout as exc:
-            raise ProviderTimeoutError(
-                f"LLM provider '{self.config.provider}' timed out after {self.config.timeout_seconds}s."
-            ) from exc
-        except requests.RequestException as exc:
-            msg = _redact_secret(str(exc), self.config.api_key)
-            raise ProviderError(f"LLM request failed for '{self.config.provider}': {msg}") from exc
-
-        if getattr(resp, "status_code", 0) >= 400:
-            detail = _redact_secret(str(getattr(resp, "text", ""))[:240], self.config.api_key)
-            raise ProviderError(
-                f"LLM provider '{self.config.provider}' returned HTTP {resp.status_code}: {detail}"
-            )
+        resp = _post_with_429_retry(
+            self._post,
+            url=url,
+            headers=headers,
+            body=body,
+            provider_label=self.config.provider,
+            api_key=self.config.api_key,
+            timeout_seconds=self.config.timeout_seconds,
+        )
 
         try:
             envelope = resp.json()
@@ -260,24 +312,15 @@ class GeminiLLMClient(BaseLLMClient):
             },
         }
 
-        try:
-            resp = self._post(
-                url,
-                headers=headers,
-                json=body,
-                timeout=self.config.timeout_seconds,
-            )
-        except requests.Timeout as exc:
-            raise ProviderTimeoutError(
-                f"LLM provider 'gemini' timed out after {self.config.timeout_seconds}s."
-            ) from exc
-        except requests.RequestException as exc:
-            msg = _redact_secret(str(exc), self.config.api_key)
-            raise ProviderError(f"LLM request failed for 'gemini': {msg}") from exc
-
-        if getattr(resp, "status_code", 0) >= 400:
-            detail = _redact_secret(str(getattr(resp, "text", ""))[:240], self.config.api_key)
-            raise ProviderError(f"LLM provider 'gemini' returned HTTP {resp.status_code}: {detail}")
+        resp = _post_with_429_retry(
+            self._post,
+            url=url,
+            headers=headers,
+            body=body,
+            provider_label="gemini",
+            api_key=self.config.api_key,
+            timeout_seconds=self.config.timeout_seconds,
+        )
 
         try:
             envelope = resp.json()

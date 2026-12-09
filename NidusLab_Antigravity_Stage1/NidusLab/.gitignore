@@ -8,3 +8,5 @@ data/*.pdf
 reference/*.pdf
 output/
 *.log
+for_review.txt
+data.zip

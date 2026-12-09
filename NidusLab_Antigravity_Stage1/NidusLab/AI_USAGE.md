@@ -56,4 +56,39 @@ Google Antigravity audited Stage 4 against the baseline (`51` passing tests, `16
 3. **Defect C — Live calculation scoring and test-double flag in `src/eval_stage4.py`:** `evaluate_stage4()` previously returned `live_content_ok = true` on calculation items whenever `expected_keywords` was empty, set `live_llm_verified = true` even for `RecordingLLM` test doubles, and had no error isolation across questions. Added `score_calculation_response()` in `src/calculate.py` (shared with `verify_answer_against_calculation()`) to score scalar results, ordered softmax probability lists (without leaking `0.1` from input score lists or `sum to 1.0`), and separately labelled precision/recall with unit and `%`/probability equivalence; flagged unscorable responses for review without counting them correct; reserved `live_llm_verified = true` exclusively for real network provider runs (`_is_real_provider_client()`); preserved per-question responses and `live_error` records when a later question fails; flagged qualitative answers for human review; and added structured counts/denominators (`live_metrics`).
 4. **Table 3.5.1 claim verification (`src/answer.py`):** Added `_verify_cited_table_claims()` using cited `columns` and `rows` metadata so responses claiming Ridge sets weights to zero fail `GroundingVerificationError` even when citing `Table 3.5.1`, and false-premise questions must correct the premise using both Ridge (`no`) and Lasso (`yes`) entries.
 
-The candidate should review all Stage 1–4 code, configure `.env` (or local Ollama weights) to run `.\.venv\Scripts\python.exe -m src.eval_stage4 --live --output "output/stage4_live_<timestamp>.json"`, inspect real LLM responses and flagged qualitative reviews, and keep this log current in Stage 5 (FastAPI, web UI, deployment, `ARCHITECTURE.md`, `TEST_REPORT.md`).
+The candidate should review all Stage 1–5 code and confirm the personal attribution items below before final submission.
+
+---
+
+## Stage 5 implementation and verification record (Live Groq Verification, FastAPI Service, Show-Working Fix & Documentation)
+
+Google Antigravity verified live execution against Groq (`openai_compatible` configured in local `.env`), fixed live runtime issues surfaced during real evaluation runs, implemented `src/api.py` and `tests/test_api.py`, enforced calculation working steps in `build_grounded_prompts()`, authored `ARCHITECTURE.md` and `TEST_REPORT.md`, and updated `README.md`, `.gitignore`, and `requirements.txt`. `.env` contents and API keys were never read into logs, reports, or commits, and `tests/test_api.py` runs strictly offline using FastAPI `dependency_overrides` with stub LLMs.
+
+### Stage 5 observed live errors, fixes, and verification findings
+
+1. **Groq 8,000 TPM burst rate-limit failures (`output/stage4_live_20261209_185223.json`):** Running the 25-question suite back-to-back triggered `18/25` HTTP 429 `ProviderError` failures on `openai/gpt-oss-20b`. Added bounded `_post_with_429_retry()` backoff in `src/llm.py` (`Retry-After` / Groq wait-hint aware), eliminating 429 errors in subsequent runs (`errors = 0`).
+2. **`max_tokens = 512` truncation (`output/stage4_live_20261209_185504.json`):** `s4_calc_01` failed with Groq `HTTP 400 json_validate_failed` because output token truncation prevented closing JSON cleanly. Raised `max_tokens` to `1024` in `src/answer.py`.
+3. **Softmax dual-token crash vs reversed parenthetical rounding (`s4_calc_05`):** Live prose `"0.659 (≈66%), 0.242 (≈24%), and 0.099 (≈10%)"` initially caused cross-separator token pairing (`got=[0.24, 0.099, 0.1]`); fixed parenthetical summary extraction in `src/calculate.py`. A secondary edge case remains documented in `TEST_REPORT.md` when rounded percentages lead outside parentheses (`about 66%, 24%, and 10% (more precisely 0.659, 0.242, 0.099)` in `stage4_live_20261209_190356.json`).
+4. **Bare calculation output on Mr. X Q3 (`"$179,500"` without working):** Initial Phase 5A live execution of `"House-price model: 70 m2, 5 years old. Price?"` returned only `"$179,500"`, violating Requirement #6 ("show the working"). Strengthened `build_grounded_prompts()` in `src/answer.py` to mandate showing formula, substitution, intermediate arithmetic, and units (never a bare number alone), added `test_build_grounded_prompts_enforces_show_working_when_calc_present` in `tests/test_answering.py`, and verified live `POST /ask` Q1–Q5 responses show full working.
+5. **FastAPI Windows binary compatibility (`requirements.txt`, `src/api.py`, `tests/test_api.py`):** Avoided `uvicorn[standard]` (which pulls native binaries blocked by Windows App Control on Python 3.14.6) and pinned plain `uvicorn==0.56.0`, `fastapi==0.166.0`, `httpx==0.29.0`, and `requests==2.34.2`. Implemented lifespan index caching, graceful degraded `/health` and HTTP 503 handling, secret/path redaction in HTTP errors, and all 12 offline contract tests (`69/69` unit tests passing).
+
+---
+
+## Summary Checklist (NidusLab Disclosure Prompts)
+
+1. **Which AI tools were used, and what they were used for:**
+   - **ChatGPT:** Initial inspection of the task brief and textbook, drafting Stage 1 extraction (`src/extract.py`, `src/review.py`), layout bounding annotations and figure descriptions (`src/layout.py`), and initial extraction tests.
+   - **Google Antigravity:** Stage 1–2 audit and fixes, Stage 2 chunking (`src/chunk.py`), Stage 3 indexing/hybrid retrieval/benchmarking (`src/index.py`, `src/retrieve.py`, `src/benchmark.py`), Stage 4 Python calculation engine, grounded answering, evaluation harness (`src/calculate.py`, `src/answer.py`, `src/eval_stage4.py`, `src/llm.py`), Stage 5 FastAPI service and contract tests (`src/api.py`, `tests/test_api.py`), live verification troubleshooting, and technical documentation (`ARCHITECTURE.md`, `TEST_REPORT.md`, `README.md`, `AI_USAGE.md`).
+   - **Groq API (`openai_compatible` client):** Used strictly at runtime during Stage 4/5 local live evaluation and smoke tests via the model configured in local `.env` (an earlier Phase 5A run logged `openai/gpt-oss-20b` in HTTP 429 output), receiving only selected retrieved evidence snippets rather than uploading PDFs.
+2. **Which parts AI mostly wrote vs what the candidate directed, tested, or changed:**
+   - AI tools generated most of the Python modules, test suites, layout coordinates, and technical drafts documented above; the candidate supplied the task brief and textbook, ran local verification checks, configured `.env` provider credentials locally, selected providers/workflow stages, and reviewed outputs.
+
+<!-- CANDIDATE REVIEW: Before pushing to GitHub, review and expand item 2 in your own words to reflect any specific code, prompts, tests, or manual inspection steps you personally wrote, adjusted, or chose. -->
+3. **At least one AI idea that was NOT accepted and why:**
+   - Rejected `pdfplumber` default table detection (missed 6 tables including `Table A.1.1` on p. 47) and runtime per-query Gemini vision API calls for figures (replaced with inspected 2x crops, saved descriptions in `src/layout.py`, and programmatic vector `tree_paths()` extraction).
+   - Rejected naive `section_token_overlap` Jaccard weighting in `src/retrieve.py` after benchmarking showed chapter titles/summaries outranked `Figure 8.1.1` and `Table A.1.1`.
+   - Rejected `uvicorn[standard]` in favor of plain `uvicorn==0.56.0` because Windows Application Control blocks its compiled binaries on Python 3.14.6.
+4. **At least one concrete AI mistake and how it was caught:**
+   - Caught Stage 1 hyphenation corruption (`"gradientdescent"`, `"eigen-value"`) and non-visual extraction ordering via `test_hyphenation_cleanliness` and PDF comparison.
+   - Caught sentence-splitting and monetary regex bugs on `"0.50."` and `"179.5 thousand dollars"` via unit tests.
+   - Caught live Groq `max_tokens=512` JSON truncation (`HTTP 400 json_validate_failed`), softmax `(≈66%)` dual-token pairing crash in `s4_calc_05`, and bare `"$179,500"` answers missing derivation steps on Mr. X Q3 through real Stage 4/5 live runs.
