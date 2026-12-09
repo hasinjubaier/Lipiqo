@@ -1,0 +1,10 @@
+{
+  "name": "lipiqo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "node scripts/dev.mjs --backend-only",
+    "dev:frontend": "node frontend/dev-server.mjs"
+  }
+}

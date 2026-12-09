@@ -1,4 +1,4 @@
-﻿# Machine Learning Essentials — NidusLab Grounded PDF Chatbot
+# Machine Learning Essentials — NidusLab Grounded PDF Chatbot
 
 A grounded question-answering service for `data/Machine_Learning_Essentials.pdf` (48 pages) built with Python, PyMuPDF, FAISS, BM25, deterministic Python calculation helpers, configurable LLM providers, and FastAPI.
 
@@ -69,6 +69,33 @@ curl.exe -s -X POST "http://127.0.0.1:8000/ask" -H "Content-Type: application/js
 
 Public `POST /ask` HTTP `200` responses always contain strictly two keys (`answer` and `sources`), where `page` is the PDF viewer page `1..48`, `type` is `"text" | "table" | "figure" | "formula"`, and `label` is empty `""` for `text`/`formula`. Unsupported book questions return HTTP `200` with `{"answer": "I could not find that information in the supplied book.", "sources": []}`.
 
+### Web UI (Bonus — Standalone ChatGPT-Style Frontend + Decoupled API)
+
+The Web UI lives in [frontend/](frontend/) independently from the FastAPI backend (`src/api.py`, which enables `CORSMiddleware` for local origins by default, overridable via `CORS_ORIGINS`).
+
+**Option A — Single-command Node.js launcher (zero external npm packages):**
+
+```powershell
+# Starts both Backend (:8000) and Standalone Frontend (:3000) concurrently
+npm run dev
+
+# Or launch individually:
+npm run dev:backend
+npm run dev:frontend          # or: cd frontend; npm run dev
+```
+
+**Option B — Python-only two-terminal run (no Node.js required):**
+
+```powershell
+# Terminal 1 (Backend API on :8000 — serves /health, /ask, and /assets/)
+.\.venv\Scripts\python.exe -m uvicorn src.api:app --host 127.0.0.1 --port 8000
+
+# Terminal 2 (Standalone ChatGPT-style Frontend on :3000 — calls http://127.0.0.1:8000 via CORS)
+.\.venv\Scripts\python.exe -m http.server 3000 --directory frontend
+```
+
+Then open **http://127.0.0.1:3000** in your browser to use the dark-mode-default ChatGPT-style workspace featuring a collapsible multi-thread sidebar (`localStorage`), centered chat with preset question cards, inline table/figure previews, a slide-over `Sources` drawer (`/assets/` PDF crops + zoom lightbox), Light/Dark toggle, and raw `API JSON` inspection. (Set `window.LIPIQO_API_BASE` in the browser console if pointing at a non-default backend URL.)
+
 ---
 
 ## Rebuild Pipeline & Verification Commands (Optional)
@@ -82,7 +109,7 @@ All extraction, chunking, indexing, retrieval benchmarking, CLI queries, and tes
 .\.venv\Scripts\python.exe -m src.index
 .\.venv\Scripts\python.exe -m src.benchmark
 
-# Verify environment and run all 69 automated tests (extraction, chunking, retrieval, answering, FastAPI contract)
+# Verify environment and run all 75 automated tests (extraction, chunking, retrieval, answering, FastAPI contract, Web UI & dev launchers)
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 

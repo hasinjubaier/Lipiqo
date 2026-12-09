@@ -27,9 +27,9 @@ OFFLINE INGESTION & INDEXING (Stages 1-3)
    |
    |  (loaded ONCE at FastAPI lifespan startup -> app.state.retriever)
    v
-ONLINE SERVING QUERY PIPELINE (Stage 4 + Stage 5 FastAPI)
-===========================================================
-Client POST /ask {"question": str} ---> src/api.py (FastAPI + GET /health)
+ONLINE SERVING QUERY PIPELINE (Stage 4 + Decoupled Frontend/FastAPI)
+========================================================================
+Standalone frontend/ (:3000) --[CORS]--> src/api.py (:8000: POST /ask, GET /health, /assets/)
    |
    +--> Pydantic AskRequest / validate_question() ---> [HTTP 422 / HTTP 400]
    |
@@ -67,7 +67,8 @@ Client POST /ask {"question": str} ---> src/api.py (FastAPI + GET /health)
 3. **Stage 3 — Embeddings & Hybrid Index (`src/index.py`, `src/retrieve.py`, `src/benchmark.py`):**
    - Encodes all 166 chunks with `BAAI/bge-small-en-v1.5` (384-dim, L2-normalized, `max_seq_length = 512`, `0` truncated chunks) into an exact inner-product FAISS index (`output/faiss.index`, `255,021` bytes) alongside a technical `BM25Okapi` index (`output/bm25_corpus.json`, `2,349` unique terms) and SHA-256 index integrity guard (`output/index_meta.json`).
 
-### 2. Online Serving, Verification & Error Handling (`src/api.py`, `src/answer.py`, `src/calculate.py`, `src/llm.py`)
+### 2. Online Serving, Verification & Error Handling (`frontend/`, `src/api.py`, `src/answer.py`, `src/calculate.py`, `src/llm.py`)
+**Decoupled UI/API boundary:** `frontend/` (`http://127.0.0.1:3000`) runs as a standalone zero-build static web app that talks across origins via `CORSMiddleware` to the pure FastAPI backend (`http://127.0.0.1:8000`), which contains zero HTML/UI routes and serves only JSON API endpoints (`/health`, `/ask`) plus conditional PDF crop `/assets/`.
 1. **FastAPI Lifecycle (`src/api.py`):** Loads `HybridRetriever` once during `lifespan` startup onto `app.state`. If index files are missing or stale at startup, `/health` reports `{"status": "degraded", "index_loaded": false, "chunk_count": 0}` without crashing and `POST /ask` returns HTTP `503`. Incoming questions are validated before retrieval/LLM dependencies (`InvalidQuestionError` -> HTTP `400`; schema errors -> HTTP `422`).
 2. **Hybrid Retrieval & Evidence Selection (`src/retrieve.py`, `src/answer.py`):** `hybrid_metadata` fuses dense FAISS and technical BM25 rankings via Reciprocal Rank Fusion (`k = 60`), applies bounded boosts for explicit `Table X.Y.Z` / `Figure X.Y.Z` / `Equation X.Y.Z` / section-number references, and mildly downweights exercises (`× 0.85`) and chapter summaries (`× 0.94`). `select_evidence()` expands from top-3 to top-5 and follows verified continuation/neighbor links on demand while keeping distractors isolated (e.g., PDF 16 fitted house-price model vs `Table 1.2.1` vs `Figure 3.2.1`, Section `5.1` leakage vs `6.1` scaling).
 3. **Python Math & Bounded LLM Grounding (`src/calculate.py`, `src/answer.py`, `src/llm.py`):** Relevant quantitative or tree queries trigger allowlisted Python functions (`calculate_house_price`, `evaluate_decision_tree`, `calculate_bayes_posterior`, `calculate_sigmoid`, `calculate_gradient_descent_step`, `calculate_confusion_metrics`, `calculate_softmax`, `calculate_linear_model`, `calculate_mlp_parameters`, `calculate_credit_odds_multiplier`, `calculate_prediction_residual`) with zero `eval`/`exec`. `build_grounded_prompts()` wraps question and evidence as untrusted XML tags and instructs the LLM to show step-by-step calculation working alongside exact `<python_calculation>` numbers.

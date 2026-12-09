@@ -10,3 +10,4 @@ output/
 *.log
 for_review.txt
 data.zip
+node_modules/

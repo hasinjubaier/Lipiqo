@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from typing import Any
 from unittest import mock
@@ -352,6 +355,164 @@ class FastAPIServiceTests(unittest.TestCase):
                 payload["sources"],
                 [{"section": "A.1 Algorithm Selection Guide", "page": 47, "type": "table", "label": "Table A.1.1"}],
             )
+
+    def test_cors_preflight_allows_local_frontend(self) -> None:
+        client, _ = self._make_stub_client(
+            llm_handler=lambda s, u, m: {"supported": False, "answer": UNSUPPORTED_ANSWER, "cited_chunk_ids": []}
+        )
+        with client:
+            resp = client.options(
+                "/ask",
+                headers={
+                    "Origin": "http://127.0.0.1:3000",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("access-control-allow-origin"), "http://127.0.0.1:3000")
+
+        with mock.patch.dict(os.environ, {"CORS_ORIGINS": "https://custom.local:8443"}):
+            custom_app = create_app(retriever_loader=lambda: StubRetriever(SAMPLE_CHUNKS))
+            with TestClient(custom_app) as custom_client:
+                custom_resp = custom_client.options(
+                    "/ask",
+                    headers={
+                        "Origin": "https://custom.local:8443",
+                        "Access-Control-Request-Method": "POST",
+                    },
+                )
+            self.assertEqual(custom_resp.status_code, 200)
+            self.assertEqual(custom_resp.headers.get("access-control-allow-origin"), "https://custom.local:8443")
+
+    def test_cors_blocks_unlisted_origin(self) -> None:
+        client, _ = self._make_stub_client(
+            llm_handler=lambda s, u, m: {"supported": False, "answer": UNSUPPORTED_ANSWER, "cited_chunk_ids": []}
+        )
+        with client:
+            resp = client.options(
+                "/ask",
+                headers={
+                    "Origin": "https://evil.example.com",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+        self.assertNotEqual(resp.headers.get("access-control-allow-origin"), "https://evil.example.com")
+        self.assertIsNone(resp.headers.get("access-control-allow-origin"))
+
+    def test_pdf_crop_assets_served_when_present(self) -> None:
+        assets_dir = Path(__file__).resolve().parents[1] / "output" / "assets"
+        self.assertTrue((assets_dir / "table_A.1.1.png").is_file(), "Expected extracted table_A.1.1.png")
+        self.assertTrue((assets_dir / "figure_7.1.1.png").is_file(), "Expected extracted figure_7.1.1.png")
+
+        retriever = StubRetriever(SAMPLE_CHUNKS)
+        app_with_assets = create_app(retriever_loader=lambda: retriever)
+        with TestClient(app_with_assets) as client:
+            table_resp = client.get("/assets/table_A.1.1.png")
+            fig_resp = client.get("/assets/figure_7.1.1.png")
+        self.assertEqual(table_resp.status_code, 200)
+        self.assertEqual(table_resp.headers.get("content-type", ""), "image/png")
+        self.assertGreater(len(table_resp.content), 100)
+        self.assertEqual(fig_resp.status_code, 200)
+        self.assertEqual(fig_resp.headers.get("content-type", ""), "image/png")
+        self.assertGreater(len(fig_resp.content), 100)
+
+    def test_app_starts_cleanly_without_assets_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            missing_out = Path(tmp_dir) / "missing_output"
+            no_assets_app = create_app(out_dir=missing_out)
+            with TestClient(no_assets_app) as client:
+                root_resp = client.get("/")
+                health_resp = client.get("/health")
+            self.assertEqual(root_resp.status_code, 200)
+            self.assertEqual(health_resp.status_code, 200)
+            self.assertEqual(health_resp.json(), {"status": "degraded", "index_loaded": False, "chunk_count": 0})
+
+            missing_frontend = Path(tmp_dir) / "missing_frontend"
+            api_only_app = create_app(out_dir=missing_out, frontend_dir=missing_frontend)
+            with TestClient(api_only_app) as api_client:
+                no_ui_resp = api_client.get("/")
+                no_ui_health = api_client.get("/health")
+            self.assertEqual(no_ui_resp.status_code, 404)
+            self.assertEqual(no_ui_health.status_code, 200)
+            self.assertEqual(no_ui_health.json(), {"status": "degraded", "index_loaded": False, "chunk_count": 0})
+
+    def test_unified_same_origin_frontend_routes_served(self) -> None:
+        retriever = StubRetriever(SAMPLE_CHUNKS)
+        unified_app = create_app(retriever_loader=lambda: retriever)
+        with TestClient(unified_app) as client:
+            index_resp = client.get("/")
+            css_resp = client.get("/styles.css")
+            js_resp = client.get("/app.js")
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertIn("text/html", index_resp.headers.get("content-type", ""))
+        self.assertIn("./styles.css", index_resp.text)
+        self.assertIn("./app.js", index_resp.text)
+        self.assertEqual(css_resp.status_code, 200)
+        self.assertIn("text/css", css_resp.headers.get("content-type", ""))
+        self.assertEqual(js_resp.status_code, 200)
+        self.assertIn("javascript", js_resp.headers.get("content-type", "").lower())
+        self.assertIn('["3000", "5173"].includes(window.location.port)', js_text := js_resp.text)
+        self.assertIn("http://127.0.0.1:8000", js_text)
+
+    def test_standalone_chatgpt_frontend_files_present(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        frontend_dir = root / "frontend"
+        self.assertFalse((root / "src" / "static").exists(), "Coupled src/static directory should be removed.")
+
+        index_file = frontend_dir / "index.html"
+        css_file = frontend_dir / "styles.css"
+        js_file = frontend_dir / "app.js"
+        self.assertTrue(index_file.is_file())
+        self.assertTrue(css_file.is_file())
+        self.assertTrue(js_file.is_file())
+
+        html_text = index_file.read_text(encoding="utf-8")
+        self.assertIn('data-theme="dark"', html_text)
+        self.assertIn("./styles.css", html_text)
+        self.assertIn("./app.js", html_text)
+        self.assertIn("New chat", html_text)
+        self.assertNotIn("/static/", html_text)
+
+        css_text = css_file.read_text(encoding="utf-8")
+        self.assertIn("#212121", css_text)
+        self.assertIn("#171717", css_text)
+
+        js_text = js_file.read_text(encoding="utf-8")
+        self.assertIn("API_BASE_URL", js_text)
+        self.assertIn("${API_BASE_URL}/health", js_text)
+        self.assertIn("${API_BASE_URL}/ask", js_text)
+        self.assertIn("${API_BASE_URL}/assets/", js_text)
+
+    def test_npm_run_dev_scripts_and_launchers_exist(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        root_pkg_path = root / "package.json"
+        frontend_pkg_path = root / "frontend" / "package.json"
+        dev_launcher = root / "scripts" / "dev.mjs"
+        frontend_server = root / "frontend" / "dev-server.mjs"
+
+        self.assertTrue(root_pkg_path.is_file())
+        self.assertTrue(frontend_pkg_path.is_file())
+        self.assertTrue(dev_launcher.is_file())
+        self.assertTrue(frontend_server.is_file())
+
+        root_pkg = json.loads(root_pkg_path.read_text(encoding="utf-8"))
+        frontend_pkg = json.loads(frontend_pkg_path.read_text(encoding="utf-8"))
+        self.assertEqual(root_pkg.get("scripts", {}).get("dev"), "node scripts/dev.mjs")
+        self.assertEqual(root_pkg.get("scripts", {}).get("dev:backend"), "node scripts/dev.mjs --backend-only")
+        self.assertEqual(root_pkg.get("scripts", {}).get("dev:frontend"), "node frontend/dev-server.mjs")
+        self.assertEqual(frontend_pkg.get("scripts", {}).get("dev"), "node dev-server.mjs")
+        self.assertFalse(root_pkg.get("dependencies"))
+        self.assertFalse(root_pkg.get("devDependencies"))
+        self.assertFalse(frontend_pkg.get("dependencies"))
+        self.assertFalse(frontend_pkg.get("devDependencies"))
+
+        launcher_src = dev_launcher.read_text(encoding="utf-8")
+        self.assertIn("uvicorn", launcher_src)
+        self.assertIn("dev-server.mjs", launcher_src)
+        server_src = frontend_server.read_text(encoding="utf-8")
+        self.assertIn("FRONTEND_PORT", server_src)
+        self.assertIn("no-store", server_src)
 
 
 if __name__ == "__main__":

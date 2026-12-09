@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path
 import re
 from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_validator
 
 from src.answer import answer_question, load_retriever, validate_question
@@ -35,6 +38,21 @@ _HOST_PATH_RE = re.compile(
     r"(?:[A-Za-z]:[\\/]|/(?:Users|home|tmp|var|opt|etc)/)[^\s\"';,)\]]+"
 )
 _SECRET_ENV_KEYS = ("LLM_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY")
+DEFAULT_CORS_ORIGINS = (
+    "http://127.0.0.1:3000",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+)
+
+
+def _resolve_cors_origins() -> list[str]:
+    """Return allowed CORS origins from CORS_ORIGINS env var or local frontend defaults."""
+    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    if not raw:
+        return list(DEFAULT_CORS_ORIGINS)
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    return origins or list(DEFAULT_CORS_ORIGINS)
 
 
 def _sanitize_detail(message: str) -> str:
@@ -136,9 +154,16 @@ def get_llm() -> BaseLLMClient:
 def create_app(
     *,
     retriever_loader: Callable[[], HybridRetriever] | None = None,
+    out_dir: Path | str | None = None,
+    frontend_dir: Path | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
-    active_loader = retriever_loader or load_retriever
+    resolved_out_dir = Path(out_dir) if out_dir is not None else (DEFAULT_ROOT / "output")
+    resolved_frontend_dir = (
+        Path(frontend_dir) if frontend_dir is not None else (DEFAULT_ROOT / "frontend")
+    )
+    active_loader = retriever_loader or (lambda: load_retriever(out_dir=resolved_out_dir))
+    assets_dir = resolved_out_dir / "assets"
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
@@ -159,6 +184,37 @@ def create_app(
         lifespan=lifespan,
     )
     fastapi_app.state.retriever_loader = active_loader
+    fastapi_app.state.out_dir = resolved_out_dir
+
+    fastapi_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_resolve_cors_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    if assets_dir.is_dir():
+        fastapi_app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    if resolved_frontend_dir.is_dir():
+        def _frontend_file_response(filename: str, media_type: str) -> FileResponse:
+            target = resolved_frontend_dir / filename
+            if not target.is_file():
+                raise HTTPException(status_code=404, detail=f"Frontend asset '{filename}' not found.")
+            return FileResponse(path=str(target), media_type=media_type)
+
+        @fastapi_app.get("/", include_in_schema=False)
+        def frontend_index() -> FileResponse:
+            return _frontend_file_response("index.html", "text/html")
+
+        @fastapi_app.get("/styles.css", include_in_schema=False)
+        def frontend_styles() -> FileResponse:
+            return _frontend_file_response("styles.css", "text/css")
+
+        @fastapi_app.get("/app.js", include_in_schema=False)
+        def frontend_script() -> FileResponse:
+            return _frontend_file_response("app.js", "application/javascript")
 
     error_status_map: tuple[tuple[type[Exception], int], ...] = (
         (InvalidQuestionError, 400),
