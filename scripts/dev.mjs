@@ -64,7 +64,6 @@ function terminateAll(exitCode = 0) {
       try {
         child.kill("SIGTERM");
       } catch {
-        // Ignore already exited child errors
       }
     }
   }

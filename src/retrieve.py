@@ -1,4 +1,4 @@
-"""Load persisted Stage 3 indices and execute lexical, semantic, RRF, and metadata-aware retrieval."""
+"""Load persisted FAISS/BM25 indices and execute lexical, semantic, RRF, and metadata-aware retrieval."""
 from __future__ import annotations
 
 import argparse
@@ -307,7 +307,7 @@ def validate_citation_integrity(
     records_by_id: dict[str, dict[str, Any]] | None = None,
     assets_root: Path | None = None,
 ) -> list[str]:
-    """Verify every retrieved hit carries valid, uncorrupted citation metadata matching Stage 1 & 2."""
+    """Verify every retrieved hit carries valid, uncorrupted textbook citation metadata."""
     errors: list[str] = []
     seen_chunk_ids: set[str] = set()
 

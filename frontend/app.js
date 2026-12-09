@@ -44,7 +44,6 @@
     theme: "dark",
   };
 
-  // DOM References
   const sidebar = document.getElementById("sidebar");
   const sidebarBackdrop = document.getElementById("sidebar-backdrop");
   const sidebarCollapseBtn = document.getElementById("sidebar-collapse-btn");
@@ -177,7 +176,6 @@
     return defaults[statusCode] || "Unable to complete request.";
   }
 
-  // Theme handling (Dark mode default)
   function applyTheme(theme) {
     const mode = theme === "light" ? "light" : "dark";
     state.theme = mode;
@@ -200,7 +198,6 @@
     }
   }
 
-  // Sidebar open/collapse state
   function setSidebarCollapsed(collapsed) {
     state.sidebarCollapsed = collapsed;
     sidebar.classList.toggle("is-collapsed", collapsed);
@@ -209,7 +206,6 @@
     sidebarOpenBtn.hidden = !collapsed && !isMobile;
   }
 
-  // Backend health probe
   async function refreshHealth() {
     try {
       const resp = await fetch(`${API_BASE_URL}/health`, { headers: { Accept: "application/json" } });
@@ -230,7 +226,6 @@
     }
   }
 
-  // Multi-thread persistence
   function saveThreads() {
     state.threads = state.threads.slice(0, MAX_THREADS);
     storageSet(THREADS_STORAGE_KEY, JSON.stringify(state.threads));
@@ -334,7 +329,6 @@
     return wrap;
   }
 
-  // Lightbox Modal
   function openLightbox(srcUrl, captionText) {
     lightboxImage.src = srcUrl;
     lightboxImage.alt = captionText;
@@ -348,7 +342,6 @@
     lightboxImage.removeAttribute("src");
   }
 
-  // Right Slide-Over Sources Drawer
   function openSourcesDrawer(turnId, highlightIdx = null) {
     state.drawerTurnId = turnId;
     state.drawerHighlightIdx = highlightIdx;
@@ -526,7 +519,6 @@
         }
         body.appendChild(citationsBar);
 
-        // Compact inline visual crop previews for table / figure citations
         const visualSources = sources.filter(
           (src) => (src.type === "table" || src.type === "figure") && src.label
         );
@@ -565,7 +557,6 @@
           }
         }
 
-        // Compact Action Bar: Copy + Latency + API JSON toggle
         const actionBar = createEl("div", "action-bar");
         const copyBtn = createEl("button", "subtle-action-btn");
         copyBtn.type = "button";
@@ -620,7 +611,6 @@
       chatContainer.appendChild(turnEl);
     }
 
-    // In-flight thinking dots
     if (state.inFlight && state.pendingQuestion !== null) {
       const pendingBlock = createEl("div", "turn-block");
       const userRow = createEl("div", "user-row");

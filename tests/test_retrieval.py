@@ -1,4 +1,4 @@
-"""Automated verification and regression tests for Stage 3 embedding and hybrid retrieval."""
+"""Automated verification and regression tests for embedding and hybrid retrieval."""
 from __future__ import annotations
 
 import json

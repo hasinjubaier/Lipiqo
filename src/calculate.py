@@ -1319,7 +1319,6 @@ def _verify_decision_outcome_text(answer_text: str, calc: CalculationResult) -> 
             return [f"Answer did not state expected decision tree outcome '{calc.expected_outcome}'."]
         return []
 
-    # expected == "reject"
     if pos_approve > 0:
         return [f"Answer states conflicting outcome 'Approve' instead of '{calc.expected_outcome}'."]
     if neg_reject > 0:

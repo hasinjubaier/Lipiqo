@@ -1,4 +1,4 @@
-﻿# Test Report — NidusLab Grounded PDF Chatbot
+# Test Report — NidusLab Grounded PDF Chatbot
 
 All counts, responses, errors, and latencies in this report are taken directly from saved artifacts in `output/`, live `POST /ask` verification via FastAPI `TestClient`, and the automated `unittest` suite.
 
@@ -45,7 +45,7 @@ Evaluated on `tests/fixtures/stage4_eval_set.json`: **25 independent questions**
 
 ### Supporting Verification Benchmarks
 - **Retrieval Benchmark (`output/retrieval_benchmark.json`, 28 independent questions):** `hybrid_metadata` achieved `Hit@1 = 0.8571`, `Hit@3 = 1.0`, `Hit@5 = 1.0`, `MRR = 0.9286`, `19.13 ms/query`, and `0` citation errors (vs `lexical` `Hit@1 = 0.7143`, `MRR = 0.8167`; `semantic` `Hit@1 = 0.7857`, `MRR = 0.8810`; `hybrid_rrf` `Hit@1 = 0.7857`, `MRR = 0.8810`).
-- **Automated Unit & Contract Test Suite (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`):** **69/69 tests passing** (`28.808s`), covering extraction (`17`), chunking (`10`), retrieval (`8`), answering & Python calculations (`22`), and FastAPI contract/error tests (`12`, using stubbed LLMs).
+- **Automated Unit & Contract Test Suite (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`):** **76/76 tests passing** (`30.112s`), covering extraction (`17`), chunking (`10`), retrieval (`8`), answering & Python calculations (`22`), and FastAPI contract, CORS, UI route, & `npm run dev` launcher tests (`19`, using stubbed LLMs).
 
 ---
 
@@ -107,7 +107,7 @@ Source: `tests/fixtures/stage4_eval_set.json` and `output/stage4_live_20261209_1
 
 ## 3. Live `POST /ask` Benchmark Results (Mr. X 4 Questions + Q5 Unsupported)
 
-Executed live via FastAPI `TestClient(app)` with lifespan startup (`{"status": "ok", "index_loaded": true, "chunk_count": 166}`) and live Groq inference after the Phase 5B/5C `build_grounded_prompts()` show-working update:
+Executed live via FastAPI `TestClient(app)` with lifespan startup (`{"status": "ok", "index_loaded": true, "chunk_count": 166}`) and live Groq inference after the `build_grounded_prompts()` show-working update:
 
 1. **Q1 (Table) — `"Which algorithms are slow to scale to big data?"`** (`HTTP 200`):
    ```json
@@ -176,8 +176,8 @@ Executed live via FastAPI `TestClient(app)` with lifespan startup (`{"status": "
   - Second, in `stage4_live_20261209_190356.json`, the LLM reversed the formatting: `"probabilities of about 66%, 24%, and 10% (more precisely 0.659, 0.242, 0.099)"`. Here the 3 coarse rounded percentages appeared outside parentheses while the 3 precise decimals sat inside parentheses. `_score_softmax_list()` validated that `(0.659, 0.242, 0.099)` were consistent within `0.015`, then returned `main_vals = [0.66, 0.24, 0.1]` to preserve the strict outer values—failing `tol = 0.002` because `|0.24 - 0.242433| = 0.002433 > 0.002`.
 - **Status:** The crash is fixed; the reversed `"coarse outside, precise inside parentheses"` scoring quirk remains an open documented limitation in `stage4_live_20261209_190356.json`.
 
-### Mistake 4: Bare Calculation Answer Without Working (Phase 5A Mr. X Q3) & Keyword-Eval Brittleness
-- **Observed failure:** On initial Phase 5A live testing (`"House-price model: 70 m2, 5 years old. Price?"`), the model returned only `"$179,500"` — numerically right but violating Requirement #6 ("show the working"). Separately, live qualitative evaluation produced 7 literal substring mismatches (`8/15` automated) when the LLM emitted Unicode non-breaking hyphens (`U+2011`) or valid paraphrases.
+### Mistake 4: Bare Calculation Answer Without Working (Initial Live Mr. X Q3) & Keyword-Eval Brittleness
+- **Observed failure:** On initial live testing (`"House-price model: 70 m2, 5 years old. Price?"`), the model returned only `"$179,500"` — numerically right but violating Requirement #6 ("show the working"). Separately, live qualitative evaluation produced 7 literal substring mismatches (`8/15` automated) when the LLM emitted Unicode non-breaking hyphens (`U+2011`) or valid paraphrases.
 - **Root cause:** `build_grounded_prompts()` gave an example `"e.g., $179,500 or 179.5 thousand dollars"` that nudged terse responses to omit derivation steps, while `src/eval_stage4.py` uses raw `kw.lower() in answer.lower()` checks.
 - **Fix & outcome:** Updated `build_grounded_prompts()` (`src/answer.py`) and added unit regression `test_build_grounded_prompts_enforces_show_working_when_calc_present`. Re-running Q3 live via both CLI and `POST /ask` now yields full formula, substitution, intermediate products, `179.5 thousand dollars`, and `$179,500`. Literal keyword-match brittleness remains documented openly above.
 

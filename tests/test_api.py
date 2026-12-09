@@ -1,4 +1,4 @@
-"""Unit and contract tests for the Stage 5 FastAPI service (`src/api.py`)."""
+"""Unit and contract tests for the FastAPI QA service (`src/api.py`)."""
 
 from __future__ import annotations
 
@@ -283,7 +283,6 @@ class FastAPIServiceTests(unittest.TestCase):
         self.assertIn("timed out", resp.json()["detail"].lower())
 
     def test_ask_provider_malformed_and_grounding_errors_return_502(self) -> None:
-        # 1. ProviderError with secret redaction -> HTTP 502
         with mock.patch.dict(os.environ, {"LLM_API_KEY": "custom-env-secret-val"}):
             def env_err_handler(s, u, m):
                 raise ProviderError(
@@ -299,7 +298,6 @@ class FastAPIServiceTests(unittest.TestCase):
         self.assertNotIn("gsk_real_secret_token_999", detail)
         self.assertIn("[REDACTED]", detail)
 
-        # 2. MalformedModelOutputError -> HTTP 502
         def malformed_handler(s, u, m):
             raise MalformedModelOutputError("Model output is not valid JSON.")
 
@@ -322,7 +320,6 @@ class FastAPIServiceTests(unittest.TestCase):
         self.assertEqual(resp_cite.status_code, 502)
         self.assertIn("detail", resp_cite.json())
 
-        # 4. Explicitly raised GroundingVerificationError -> HTTP 502
         def grounding_handler(s, u, m):
             raise GroundingVerificationError("Contradicts Table 3.5.1.")
 

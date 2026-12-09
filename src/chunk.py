@@ -1037,7 +1037,7 @@ def chunk_corpus(
     source_document: str = SOURCE_DOCUMENT,
     verify_reproducibility: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run the full Stage 2 validation, chunking, verification, and atomic publishing pipeline."""
+    """Run the full validation, chunking, verification, and atomic publishing pipeline."""
     records_path = Path(records_path)
     out_dir = Path(out_dir)
     pages_resolved = Path(pages_path) if pages_path is not None else None

@@ -1,4 +1,4 @@
-"""Grounded answer service and CLI for Stage 4.
+"""Grounded answer service and CLI.
 
 Coordinates hybrid retrieval, structured evidence selection (top-3 baseline,
 top-5 expansion, validated adjacent/continuation link traversal, and ambiguity
@@ -223,7 +223,6 @@ def _coverage_gaps(chunks: list[dict[str, Any]], cues: dict[str, Any]) -> list[s
         gaps.append("missing_metadata:fitted_model")
 
     combined_text_low = "\n".join(str(c.get("text", "")).lower() for c in chunks)
-    # Check multi-part clause term coverage.
     for idx, clause in enumerate(cues["clauses"]):
         c_terms = _tokenize_terms(clause)
         if not c_terms:
@@ -232,7 +231,6 @@ def _coverage_gaps(chunks: list[dict[str, Any]], cues: dict[str, Any]) -> list[s
         if matched / len(c_terms) < 0.5:
             gaps.append(f"uncovered_clause:{idx}")
 
-    # Check split continuation chains.
     for c in chunks[:2]:
         if c.get("metadata", {}).get("continues_to_chunk_id") or c.get("metadata", {}).get("continues_from_chunk_id"):
             gaps.append("has_continuation_link")
@@ -255,7 +253,6 @@ def _score_candidate_relevance(
     text_low = str(chunk.get("text", "")).lower()
     ctype = str(chunk.get("type", ""))
 
-    # Explicit object references dominate.
     if label_low and label_low in cues["explicit_labels"]:
         score += 20.0
     if meta.get("equation") and str(meta["equation"]) in cues["explicit_equations"]:
@@ -263,7 +260,6 @@ def _score_candidate_relevance(
     if any(sec_low.startswith(s.lower()) for s in cues["explicit_sections"]):
         score += 8.0
 
-    # Modality alignment.
     if cues["needs_formula"] and ctype == "formula":
         score += 4.5
     if cues["needs_table"] and ctype == "table":
@@ -271,7 +267,6 @@ def _score_candidate_relevance(
     if cues["needs_figure"] and ctype == "figure":
         score += 4.5
 
-    # Fitted house model vs toy dataset vs 1D scatterplot disambiguation.
     has_fitted_model = isinstance(meta.get("model"), dict) and "area_m2" in meta["model"]
     if cues["asks_fitted_house_model"]:
         if has_fitted_model:
@@ -283,14 +278,12 @@ def _score_candidate_relevance(
     if cues["asks_one_feature_plot"] and has_fitted_model:
         score -= 15.0
 
-    # Leakage vs scaling disambiguation.
     if cues["asks_leakage"] and not cues["asks_scaling_need"]:
         if "leakage" in text_low or "splitting" in sec_low:
             score += 12.0
         elif sec_low.startswith("6.1") and "leakage" not in text_low:
             score -= 8.0
 
-    # Architecture vs activation disambiguation.
     if cues["asks_architecture"] and not cues["asks_activation"]:
         if sec_low.startswith("8.1"):
             score += 10.0
@@ -306,7 +299,6 @@ def _score_candidate_relevance(
     if subtype == "exercise" and not cues["asks_exercise"]:
         score -= 15.0
 
-    # Query term overlap bonus.
     c_terms = _tokenize_terms(f"{chunk.get('section', '')} {chunk.get('label', '')} {chunk.get('text', '')}")
     overlap = len(cues["query_terms"] & c_terms)
     score += 0.35 * overlap
@@ -411,7 +403,7 @@ def select_evidence(
                 cid = h["chunk_id"]
                 if cid not in chunks_by_cid:
                     chunks_by_cid[cid] = _chunk_from_hit(h, retriever)
-                    rank_by_id[cid] = 4  # secondary focused candidate
+                    rank_by_id[cid] = 4
                     candidate_hits.append(h)
 
     pool = list(chunks_by_cid.values())

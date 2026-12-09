@@ -1,4 +1,4 @@
-"""Stage 4 unit and integration tests for grounded answering and Python calculations."""
+"""Unit and integration tests for grounded answering and Python calculations."""
 
 from __future__ import annotations
 
@@ -46,7 +46,6 @@ from src.llm import (
     GroundingVerificationError,
     IndexUnavailableError,
     InvalidQuestionError,
-    LLMConfig,
     MalformedModelOutputError,
     OpenAICompatibleLLMClient,
     ProviderError,
@@ -206,7 +205,6 @@ class TestCalculationHelpers(unittest.TestCase):
             ),
             [],
         )
-        # Wrong number
         self.assertTrue(
             verify_answer_against_calculation("The predicted house price is 250000 dollars.", calc)
         )
@@ -267,7 +265,6 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
                 },
             )
 
-        cfg = LLMConfig(provider="openai_compatible", model="gpt-4o-mini", api_key="sk-secret-key", timeout_seconds=12.0)
         cfg = resolve_llm_config(
             env={"LLM_PROVIDER": "openai_compatible", "LLM_MODEL": "gpt-4o-mini", "LLM_API_KEY": "sk-secret-key", "LLM_TIMEOUT_SECONDS": "12"},
             dotenv_path=Path(tempfile.gettempdir()) / "none.env",
@@ -278,7 +275,6 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
         self.assertEqual(captured["url"], "https://api.openai.com/v1/chat/completions")
         self.assertEqual(captured["headers"]["Authorization"], "Bearer sk-secret-key")
 
-        # Secret redaction on HTTP error
         def err_post(url: str, *, headers: dict, json: dict, timeout: float):
             return FakeHTTPResponse(500, None, text="Auth failure near sk-secret-key")
 
@@ -288,14 +284,12 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
         self.assertNotIn("sk-secret-key", str(ctx.exception))
         self.assertIn("[REDACTED]", str(ctx.exception))
 
-        # Timeout
         def timeout_post(url: str, *, headers: dict, json: dict, timeout: float):
             raise requests.Timeout("timed out")
 
         with self.assertRaises(ProviderTimeoutError):
             OpenAICompatibleLLMClient(cfg, post_fn=timeout_post).generate_grounded_json(system_prompt="s", user_prompt="u")
 
-        # Malformed non-JSON model output
         def bad_json_post(url: str, *, headers: dict, json: dict, timeout: float):
             return FakeHTTPResponse(200, {"choices": [{"message": {"content": "Not JSON at all"}}]})
 
@@ -321,10 +315,6 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
                 },
             )
 
-        gem_cfg = resolve_llm_config(
-            env={"LLM_PROVIDER": "gemini", "LLM_MODEL": "gemini-2.5-flash", "LLM_API_KEY": "AIza-fake-secret"},
-            dotenv_path=Path(tempfile.gettempdir()) / "none.env",
-        )
         gem_client = load_llm_from_env(
             env={"LLM_PROVIDER": "gemini", "LLM_MODEL": "gemini-2.5-flash", "LLM_API_KEY": "AIza-fake-secret"},
             dotenv_path=Path(tempfile.gettempdir()) / "none.env",
@@ -372,7 +362,7 @@ class TestLLMConfigurationAndProviders(unittest.TestCase):
 
 
 class TestEvidenceSelectionAndGrounding(unittest.TestCase):
-    """End-to-end offline tests on real textbook index and Stage 4 regression/eval cases."""
+    """End-to-end offline tests on the textbook index and grounded QA regression cases."""
 
     retriever: HybridRetriever
 

@@ -1,4 +1,4 @@
-"""Stage 4 evaluation runner for evidence selection, Python calculations, and optional live LLM QA."""
+"""Evaluation runner for evidence selection, Python calculations, and optional live LLM QA."""
 
 from __future__ import annotations
 
@@ -380,7 +380,7 @@ def evaluate_stage4(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Evaluate Stage 4 grounded answering pipeline.")
+    parser = argparse.ArgumentParser(description="Evaluate the grounded answering pipeline.")
     parser.add_argument("--live", action="store_true", help="Invoke configured LLM provider on all eval questions.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_REPORT, help="Output JSON report path.")
     args = parser.parse_args(argv)

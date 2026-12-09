@@ -5,7 +5,6 @@
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, ui-monospace, monospace;
 }
 
-/* Dark Mode (Default) */
 html[data-theme="dark"] {
   --bg-main: #212121;
   --bg-sidebar: #171717;
@@ -34,7 +33,6 @@ html[data-theme="dark"] {
   --shadow-drawer: -8px 0 30px rgba(0, 0, 0, 0.45);
 }
 
-/* Light Mode */
 html[data-theme="light"] {
   --bg-main: #ffffff;
   --bg-sidebar: #f9f9f9;
@@ -102,7 +100,6 @@ body {
   background: var(--bg-main);
 }
 
-/* Shared Icon Buttons */
 .icon-square-btn {
   width: 34px;
   height: 34px;
@@ -123,7 +120,6 @@ body {
   color: var(--text-primary);
 }
 
-/* Collapsible Left Sidebar */
 .sidebar {
   width: 260px;
   flex-shrink: 0;
@@ -323,7 +319,6 @@ body {
   align-items: center;
 }
 
-/* Main Centered Stage */
 .main-stage {
   flex: 1;
   min-width: 0;
@@ -397,7 +392,6 @@ body {
   background: var(--bg-hover);
 }
 
-/* Centered Chat Scroll Region */
 .chat-scroll-region {
   flex: 1;
   overflow-y: auto;
@@ -414,7 +408,6 @@ body {
   min-height: 100%;
 }
 
-/* Empty-State Welcome */
 .empty-state {
   margin: auto 0;
   padding: 32px 0 40px;
@@ -489,7 +482,6 @@ body {
   line-height: 1.4;
 }
 
-/* ChatGPT Messages */
 .turn-block {
   display: flex;
   flex-direction: column;
@@ -559,7 +551,6 @@ body {
   white-space: pre-wrap;
 }
 
-/* Three-dot Thinking Animation */
 .thinking-dots {
   display: inline-flex;
   align-items: center;
@@ -594,7 +585,6 @@ body {
   }
 }
 
-/* Citation Pills + Compact Action Bar */
 .citations-bar {
   display: flex;
   flex-wrap: wrap;
@@ -636,7 +626,6 @@ body {
   font-size: 0.73rem;
 }
 
-/* Inline Table/Figure Preview Strip */
 .inline-previews {
   display: flex;
   flex-wrap: wrap;
@@ -754,7 +743,6 @@ body {
   word-break: break-word;
 }
 
-/* Sticky Floating Pill Composer */
 .composer-dock {
   flex-shrink: 0;
   padding: 8px 16px 14px;
@@ -831,7 +819,6 @@ body {
   color: var(--text-faint);
 }
 
-/* Right Slide-Over Sources Drawer */
 .sources-drawer[hidden] {
   display: none;
 }
@@ -939,7 +926,6 @@ body {
   color: var(--text-muted);
 }
 
-/* Zoom Lightbox Modal */
 .lightbox-modal[hidden] {
   display: none;
 }
@@ -1017,7 +1003,6 @@ body {
   display: block;
 }
 
-/* Responsive Overlay Drawer Behavior */
 @media (max-width: 960px) {
   .sidebar {
     position: fixed;

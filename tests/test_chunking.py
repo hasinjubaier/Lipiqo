@@ -1,4 +1,4 @@
-"""Automated verification tests for Stage 2 chunking and validation."""
+"""Automated verification tests for deterministic chunking and validation."""
 from __future__ import annotations
 
 import json

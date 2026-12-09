@@ -1,4 +1,4 @@
-"""Build, validate, and persist Stage 3 FAISS semantic and BM25 lexical indices."""
+"""Build, validate, and persist FAISS semantic and BM25 lexical indices."""
 from __future__ import annotations
 
 import argparse
@@ -83,7 +83,7 @@ def load_chunks_jsonl(chunks_path: Path) -> tuple[list[dict[str, Any]], str]:
     return chunks, sha256_hex
 
 
-def _token_distribution(counts: list[int], max_seq_length: int) -> dict[str, int]:
+def _token_distribution(counts: list[int]) -> dict[str, int]:
     buckets = {
         "1-64": 0,
         "65-128": 0,
@@ -108,7 +108,6 @@ def _token_distribution(counts: list[int], max_seq_length: int) -> dict[str, int
             buckets["385-512"] += 1
         else:
             buckets["513+"] += 1
-    _ = max_seq_length
     return buckets
 
 
@@ -153,7 +152,7 @@ def validate_chunk_token_lengths(
         "median_tokens": float(median(counts)),
         "p95_tokens": sorted_counts[p95_idx],
         "headroom_tokens": int(max_seq_length - max(counts)),
-        "distribution": _token_distribution(counts, max_seq_length),
+        "distribution": _token_distribution(counts),
         "truncated_count": len(truncated),
         "truncated_chunks": truncated,
         "zero_truncation": len(truncated) == 0,
@@ -333,7 +332,6 @@ def build_indices(
     if faiss_index.ntotal != len(chunks):
         raise ValueError(f"FAISS ntotal={faiss_index.ntotal} != chunk count={len(chunks)}.")
 
-    # Build and verify BM25 lexical corpus.
     t_bm25 = time.perf_counter()
     tokenized_docs = [tokenize_lexical(c["text"]) for c in chunks]
     if any(not doc for doc in tokenized_docs):
@@ -375,7 +373,6 @@ def build_indices(
     _atomic_write_text(meta_target, json.dumps(index_meta, ensure_ascii=False, indent=2) + "\n")
     _atomic_write_text(bm25_target, json.dumps(bm25_payload, ensure_ascii=False) + "\n")
 
-    # Reload persisted FAISS index from disk and verify exact parity with in-memory scores.
     t_reload = time.perf_counter()
     reloaded = faiss.read_index(str(faiss_target))
     reload_seconds = time.perf_counter() - t_reload

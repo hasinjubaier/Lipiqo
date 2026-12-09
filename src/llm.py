@@ -28,7 +28,7 @@ DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
 class AnswerServiceError(Exception):
-    """Base operational error for the Stage 4 answering pipeline."""
+    """Base operational error for the grounded answering pipeline."""
 
 
 class InvalidQuestionError(AnswerServiceError, ValueError):
