@@ -52,7 +52,7 @@ flowchart LR
         VER --> RES["Strict JSON Response<br/>answer + validated sources or refusal"]
     end
 
-    ART -->|"Lifespan load + /assets/ crops"| API
+    Offline -->|"Lifespan load and /assets/ crops"| Online
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full component breakdown, metadata link rules, and error boundaries.
@@ -73,8 +73,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full component breakdown, metadat
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. Place the textbook PDF at:
-#    data/Machine_Learning_Essentials.pdf
+# 2. Create data/ and place the textbook PDF at data/Machine_Learning_Essentials.pdf
+New-Item -ItemType Directory -Force data | Out-Null
 
 # 3. Build extraction records, chunks, and FAISS/BM25 indices once into output/
 #    (Figure descriptions and Figure 7.1.1 path rules are saved in src/layout.py — no vision API needed)
@@ -98,6 +98,7 @@ npm run dev
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+mkdir -p data
 # Copy textbook PDF to data/Machine_Learning_Essentials.pdf
 .venv/bin/python -m src.extract
 .venv/bin/python -m src.chunk
@@ -193,6 +194,7 @@ curl -s -X POST http://127.0.0.1:8000/ask \
 | **Embedding truncation drops table tail rows** | Replaced `all-MiniLM-L6-v2` (256 tokens) with `BAAI/bge-small-en-v1.5` (512 tokens) + technical `BM25Okapi` via RRF (`k=60`) + metadata boosts | Probing `all-MiniLM-L6-v2` showed silent truncation on `9.2` (280 tokens) and `Table A.1.1` (289 tokens, `tail_l2_diff = 0.0`). Switching yielded `0/166` truncated chunks and boosted `Hit@1` to `0.857`. |
 | **LLMs miscalculate & accept false premises** | `11` allowlisted Python math/tree helpers in `src/calculate.py` + forced step-by-step prompt + post-generation polarity/unit/`Table 3.5.1` checks | Eliminates decimal/scaling errors (`$179,500` vs `$17,950`), validates affirmative vs negated loan clauses, and blocks wrong claims even when valid citations are returned. |
 | **Book page vs PDF page ambiguity (`+4` offset)** | Strict PDF viewer page numbers `1–48` enforced in extraction, chunking, retrieval integrity, and Pydantic (`StrictInt` `1..48`) | Cover and front matter occupy PDF pages `1–4`, shifting printed page 1 to PDF page 5. Explicit `1..48` enforcement eliminates off-by-four citation bugs. |
+| **Configurable LLM provider & rate-limit retry** | `src/llm.py` supports `groq`, `openai`, `openai_compatible`, `gemini`, and local `ollama` via `.env` with `_post_with_429_retry()` | Keeps keys outside the repo; live evaluation ran against **Groq**, while local Ollama allows zero-key offline serving. |
 
 ---
 
